@@ -6,7 +6,7 @@ import ScanHistory from './pages/ScanHistory'
 import LoginPage from './pages/LoginPage'
 import StatusDot from './components/StatusDot'
 import UpdatePrompt from './components/UpdatePrompt'
-import { db, markSynced, markRefused, getPendingScans, getPendingCount, getRefusedScans, dismissRefusedScan, removeVoidedScans, type ScanQueueItem } from './db/localDb'
+import { db, markSynced, markRefused, getPendingScans, getPendingCount, getRefusedScans, dismissRefusedScan, removeVoidedScans, replaceServerScans, type ScanQueueItem } from './db/localDb'
 import { syncApi, eventApi, type ActiveEvent } from './api/client'
 
 type Tab = 'meal' | 'checkin' | 'info' | 'history'
@@ -192,24 +192,8 @@ export default function App() {
         await db.registerMeals.bulkAdd(registerMeals.data)
         // Remove locally-cached scans that were voided server-side (unsent re-scans are kept)
         await removeVoidedScans(voided.data)
-        // Merge server scan records. Drop synced rows and unsynced rows the server confirms.
-        // Match by clientScanId when the server provides it (v3.44+); fall back to uid:mealId
-        // for older server scans. Never drop refused rows — they stay until the volunteer dismisses them.
-        const serverClientScanIds = new Set(serverScans.data.map((s) => s.clientScanId).filter(Boolean))
-        const confirmedKeys = new Set(serverScans.data.filter((s) => !s.clientScanId).map((s) => `${s.uid}:${s.mealId}`))
-        const staleIds = await db.scanQueue
-          .filter((s) => {
-            if (s.refused) return false  // never auto-delete refused rows
-            if (s.synced) return true
-            if (s.clientScanId && serverClientScanIds.has(s.clientScanId)) return true
-            if (!s.clientScanId && confirmedKeys.has(`${s.uid}:${s.mealId}`)) return true
-            return false
-          })
-          .primaryKeys()
-        await db.scanQueue.bulkDelete(staleIds as number[])
-        await db.scanQueue.bulkAdd(
-          serverScans.data.map((s) => ({ uid: s.uid, mealId: s.mealId, scannedAt: s.scannedAt, synced: true as const, clientScanId: s.clientScanId ?? crypto.randomUUID() }))
-        )
+        // Merge server scan records (also clears synced+refused leftovers from older builds)
+        await replaceServerScans(serverScans.data)
       })
       const now = new Date()
       setLastSyncAt(now)
