@@ -6,7 +6,7 @@ import ScanHistory from './pages/ScanHistory'
 import LoginPage from './pages/LoginPage'
 import StatusDot from './components/StatusDot'
 import UpdatePrompt from './components/UpdatePrompt'
-import { db, markSynced, markRefused, getPendingScans, getPendingCount, getRefusedScans, dismissRefusedScan, type ScanQueueItem } from './db/localDb'
+import { db, markSynced, markRefused, getPendingScans, getPendingCount, getRefusedScans, dismissRefusedScan, removeVoidedScans, type ScanQueueItem } from './db/localDb'
 import { syncApi, eventApi, type ActiveEvent } from './api/client'
 
 type Tab = 'meal' | 'checkin' | 'info' | 'history'
@@ -31,6 +31,7 @@ export default function App() {
   const warmingUp = useRef(false)
   const warmUpInFlight = useRef<Promise<void> | null>(null)
   const lastMissRefreshAt = useRef(0)
+  const flushing = useRef(false)
   // familyScanMode: any household member may collect for the whole family (up to household qty).
   // Fetched from good-api event-info; defaults to true for backwards compatibility.
   const [familyScanMode, setFamilyScanMode] = useState<boolean>(
@@ -125,10 +126,11 @@ export default function App() {
       }
     }).catch(() => { setOnline(false) })
 
-    // Flush scan queue every 10s — flushQueue calls refreshPendingCount internally
+    // Flush scan queue every 10s. The badge is refreshed on every tick too, because
+    // flushQueue only does it after a successful send.
     syncIntervalRef.current = setInterval(() => {
       if (navigator.onLine) flushQueue()
-      else refreshPendingCount()
+      refreshPendingCount()
     }, 10_000)
 
     // Re-sync cache every 5 minutes so data stays fresh
@@ -188,10 +190,8 @@ export default function App() {
         await db.meals.bulkAdd(meals.data)
         await db.registerMeals.clear()
         await db.registerMeals.bulkAdd(registerMeals.data)
-        // Remove locally-cached scans that were voided server-side
-        for (const v of voided.data) {
-          await db.scanQueue.where('[uid+mealId]').equals([v.uid, v.mealId]).delete()
-        }
+        // Remove locally-cached scans that were voided server-side (unsent re-scans are kept)
+        await removeVoidedScans(voided.data)
         // Merge server scan records. Drop synced rows and unsynced rows the server confirms.
         // Match by clientScanId when the server provides it (v3.44+); fall back to uid:mealId
         // for older server scans. Never drop refused rows — they stay until the volunteer dismisses them.
@@ -228,9 +228,12 @@ export default function App() {
   }
 
   async function flushQueue() {
-    const pending = await getPendingScans()
-    if (pending.length === 0) return
+    // One flush at a time — on slow WiFi a request can outlast the 10s interval
+    if (flushing.current) return
+    flushing.current = true
     try {
+      const pending = await getPendingScans()
+      if (pending.length === 0) return
       const res = await syncApi.flushScans(
         pending.map((s) => ({ localId: s.id!, uid: s.uid, mealId: s.mealId, scannedAt: s.scannedAt, clientScanId: s.clientScanId }))
       )
@@ -251,7 +254,9 @@ export default function App() {
       setLastSyncAt(new Date())
       await refreshPendingCount()
     } catch {
-      // Network error or 5xx — leave everything pending, retry on next interval
+      // Network error, timeout or 5xx — leave everything pending, retry on next interval
+    } finally {
+      flushing.current = false
     }
   }
 

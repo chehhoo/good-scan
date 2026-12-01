@@ -160,10 +160,27 @@ export async function getPendingScans(): Promise<ScanQueueItem[]> {
   // volunteer's 10-second undo window is never cut short by the background flush.
   // If the app closes mid-window, the scan is > 15s old on next open and gets sent.
   const graceCutoff = new Date(Date.now() - 15_000).toISOString()
+  // Unsent scans only. Synced rows include every pickup downloaded from the server,
+  // and sending those back can record extra boxes or undo a void or reset.
+  // Use .filter(), not .where('synced') — IndexedDB cannot index booleans.
   return db.scanQueue.filter((s) =>
+    s.synced === false &&
     !s.refused &&
     (!s.undoPending || s.scannedAt < graceCutoff)
   ).toArray()
+}
+
+// Drop local copies of pickups the server has voided. Unsent scans are kept: the void
+// list only names uid+meal, so a scan queued after the void (a re-scan, possibly offline)
+// looks identical to the voided one, and deleting it would lose a box already handed out.
+// A scan the server really did void is deduped by its clientScanId when it is flushed.
+export async function removeVoidedScans(voided: { uid: string; mealId: number }[]) {
+  for (const v of voided) {
+    await db.scanQueue
+      .where('[uid+mealId]').equals([v.uid, v.mealId])
+      .filter((s) => s.synced === true || !!s.refused)
+      .delete()
+  }
 }
 
 export async function getRefusedScans(): Promise<ScanQueueItem[]> {

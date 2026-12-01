@@ -75,8 +75,11 @@ export const syncApi = {
   voidedScans: () =>
     api.get<{ uid: string; mealId: number }[]>('/scan/sync/voided-scans'),
 
+  // The timeout matters: flushes run one at a time, so a hung request would block all later ones.
   flushScans: (scans: ScanRequest[]) =>
-    api.post<{ accepted: string[]; rejected: { localId: string; reason: string }[] }>('/scan/sync/flush', scans),
+    api.post<{ accepted: string[]; rejected: { localId: string; reason: string }[] }>(
+      '/scan/sync/flush', scans, { timeout: 60_000 }
+    ),
 
   checkIn: (uid: string) =>
     api.post<{ success: boolean; error?: string; name: string; checkinTime: string; alreadyCheckedIn: boolean }>(
