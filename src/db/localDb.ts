@@ -183,6 +183,43 @@ export async function removeVoidedScans(voided: { uid: string; mealId: number }[
   }
 }
 
+export interface ServerScan {
+  uid: string
+  mealId: number
+  scannedAt: string
+  clientScanId?: string
+}
+
+// Replace the local copy of the server's pickup list. Drops synced rows and unsent rows
+// the server confirms, then stores the server's list as synced. Match by clientScanId when
+// the server provides it (v3.44+); fall back to uid:mealId for older server scans.
+// Call inside a transaction on scanQueue.
+export async function replaceServerScans(serverScans: ServerScan[]) {
+  const serverClientScanIds = new Set(serverScans.map((s) => s.clientScanId).filter(Boolean))
+  const confirmedKeys = new Set(serverScans.filter((s) => !s.clientScanId).map((s) => `${s.uid}:${s.mealId}`))
+  const staleIds = await db.scanQueue
+    .filter((s) => {
+      // A row that is both synced and refused is a leftover from v1.13.2–v1.16.0, which
+      // re-sent downloaded pickups and marked them refused. It is not a real refusal.
+      if (s.synced) return true
+      if (s.refused) return false  // genuine refusal — stays until the volunteer dismisses it
+      if (s.clientScanId && serverClientScanIds.has(s.clientScanId)) return true
+      if (!s.clientScanId && confirmedKeys.has(`${s.uid}:${s.mealId}`)) return true
+      return false
+    })
+    .primaryKeys()
+  await db.scanQueue.bulkDelete(staleIds as number[])
+  await db.scanQueue.bulkAdd(
+    serverScans.map((s) => ({
+      uid: s.uid,
+      mealId: s.mealId,
+      scannedAt: s.scannedAt,
+      synced: true as const,
+      clientScanId: s.clientScanId ?? crypto.randomUUID(),
+    }))
+  )
+}
+
 export async function getRefusedScans(): Promise<ScanQueueItem[]> {
   // refused is not indexed; full scan is acceptable here — called only when the
   // volunteer taps the refused-scans badge, not on a recurring interval.

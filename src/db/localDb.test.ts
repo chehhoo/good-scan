@@ -7,7 +7,7 @@
  */
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { lookupByUid, queueScan, confirmScan, markSynced, markRefused, getPendingScans, removeVoidedScans, db } from './localDb'
+import { lookupByUid, queueScan, confirmScan, markSynced, markRefused, getPendingScans, removeVoidedScans, replaceServerScans, db } from './localDb'
 
 // Re-open the DB fresh for every test
 beforeEach(async () => {
@@ -262,5 +262,43 @@ describe('removeVoidedScans', () => {
     await removeVoidedScans([{ uid: 'U001', mealId: 1 }])
     expect(await db.scanQueue.get(refused)).toBeUndefined()
     expect(await db.scanQueue.get(other)).toBeDefined()
+  })
+})
+
+// ── replaceServerScans (warmUpCache: merge the server's pickup list) ─────────
+
+describe('replaceServerScans', () => {
+  const NOW = new Date().toISOString()
+
+  it('replaces synced rows with the server list', async () => {
+    await db.scanQueue.add({ uid: 'U001', mealId: 1, scannedAt: NOW, synced: true, clientScanId: 'old' })
+    await replaceServerScans([{ uid: 'U002', mealId: 1, scannedAt: NOW, clientScanId: 'new' }])
+    const rows = await db.scanQueue.toArray()
+    expect(rows.map((r) => r.clientScanId)).toEqual(['new'])
+  })
+
+  it('removes leftover rows that are both synced and refused (v1.13.2–v1.16.0 artefacts)', async () => {
+    // Old builds re-sent downloaded pickups; the server refused some and markRefused
+    // landed on a row that was already synced. It is not a real refusal.
+    await db.scanQueue.add({ uid: 'U001', mealId: 1, scannedAt: NOW, synced: true, clientScanId: 'artefact', refused: 'Quota exceeded' })
+    await replaceServerScans([])
+    expect(await db.scanQueue.count()).toBe(0)
+  })
+
+  it('keeps a genuine refused scan (unsent, refused by the server)', async () => {
+    const id = await db.scanQueue.add({ uid: 'U001', mealId: 1, scannedAt: NOW, synced: false, clientScanId: 'real', refused: 'Quota exceeded' })
+    await replaceServerScans([])
+    expect(await db.scanQueue.get(id)).toBeDefined()
+  })
+
+  it('keeps an unsent scan the server does not know yet, drops one it confirms', async () => {
+    const unknown = await db.scanQueue.add({ uid: 'U001', mealId: 1, scannedAt: NOW, synced: false, clientScanId: 'a' })
+    const confirmed = await db.scanQueue.add({ uid: 'U002', mealId: 1, scannedAt: NOW, synced: false, clientScanId: 'b' })
+    await replaceServerScans([{ uid: 'U002', mealId: 1, scannedAt: NOW, clientScanId: 'b' }])
+    expect(await db.scanQueue.get(unknown)).toBeDefined()
+    expect(await db.scanQueue.get(confirmed)).toBeUndefined()
+    // the server's copy of 'b' is stored once, as synced
+    const b = (await db.scanQueue.toArray()).filter((r) => r.clientScanId === 'b')
+    expect(b.map((r) => r.synced)).toEqual([true])
   })
 })
