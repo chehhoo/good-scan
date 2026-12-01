@@ -140,7 +140,13 @@ test.describe('Offline operation', () => {
   })
 
   test('4.4 — voided scan removed from local queue on next sync', async ({ page }) => {
+    test.setTimeout(55_000)
     await mockSyncEndpoints(page)
+    let flushed = false
+    await page.route('**/api/scan/sync/flush', (r) => {
+      flushed = true
+      r.fulfill({ json: { accepted: ['1'], rejected: [] } })
+    })
     await gotoAndSync(page)
 
     // Scan U001 for meal 1
@@ -151,6 +157,10 @@ test.describe('Offline operation', () => {
     const takenBefore = await page.locator('.text-2xl.font-bold.tabular-nums').nth(1).textContent()
     expect(takenBefore?.trim()).toBe('1')
     await page.locator('button:has-text("掃描下一位")').click()
+
+    // The scan has to reach the server before an admin can void it: wait for the flush
+    // (10s undo window + up to 10s flush interval).
+    await expect.poll(() => flushed, { timeout: 25_000, intervals: [1000] }).toBe(true)
 
     // Re-mock sync to mark that scan as voided (last-registered route takes precedence)
     await page.route('**/api/scan/sync/voided-scans', (r) =>

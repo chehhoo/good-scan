@@ -7,7 +7,7 @@
  */
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { lookupByUid, queueScan, markSynced, db } from './localDb'
+import { lookupByUid, queueScan, confirmScan, markSynced, markRefused, getPendingScans, removeVoidedScans, db } from './localDb'
 
 // Re-open the DB fresh for every test
 beforeEach(async () => {
@@ -189,5 +189,78 @@ describe('queueScan', () => {
     const a = await queueScan('U001', 1)
     const b = await queueScan('U001', 1)
     expect(a.clientScanId).not.toBe(b.clientScanId)
+  })
+})
+
+// ── getPendingScans (what the background flush sends) ────────────────────────
+
+describe('getPendingScans', () => {
+  it('never returns pickups downloaded from the server', async () => {
+    // The shape warmUpCache stores for every row of GET /scan/sync/scans
+    await db.scanQueue.bulkAdd([
+      { uid: 'U001', mealId: 1, scannedAt: '2026-12-27T12:00:00', synced: true, clientScanId: 'server-1' },
+      { uid: 'U002', mealId: 1, scannedAt: '2026-12-27T12:01:00', synced: true, clientScanId: 'server-2' },
+    ])
+    expect(await getPendingScans()).toEqual([])
+  })
+
+  it('stops returning a scan once it is marked synced', async () => {
+    const { id } = await queueScan('U001', 1)
+    await confirmScan(id)
+    expect((await getPendingScans()).map((s) => s.id)).toEqual([id])
+
+    await markSynced(id)
+    expect(await getPendingScans()).toEqual([])
+  })
+
+  it('returns only the unsent scan when synced and refused rows are also stored', async () => {
+    await db.scanQueue.add({ uid: 'U001', mealId: 1, scannedAt: new Date().toISOString(), synced: true, clientScanId: 'sent' })
+    const refused = await queueScan('U002', 1)
+    await confirmScan(refused.id)
+    await markRefused(refused.id, 'Quota exceeded')
+    const unsent = await queueScan('U003', 1)
+    await confirmScan(unsent.id)
+
+    expect((await getPendingScans()).map((s) => s.id)).toEqual([unsent.id])
+  })
+
+  it('holds a scan back while its undo window is open', async () => {
+    await queueScan('U001', 1)
+    expect(await getPendingScans()).toEqual([])
+  })
+
+  it('releases a scan whose undo window was never closed (app shut mid-window)', async () => {
+    const id = await db.scanQueue.add({
+      uid: 'U001', mealId: 1, scannedAt: new Date(Date.now() - 60_000).toISOString(),
+      synced: false, clientScanId: 'stranded', undoPending: true,
+    })
+    expect((await getPendingScans()).map((s) => s.id)).toEqual([id])
+  })
+})
+
+// ── removeVoidedScans (warmUpCache: server voided a pickup) ──────────────────
+
+describe('removeVoidedScans', () => {
+  it('removes the synced copy of a voided pickup', async () => {
+    const id = await db.scanQueue.add({ uid: 'U001', mealId: 1, scannedAt: new Date().toISOString(), synced: true, clientScanId: 'voided-one' })
+    await removeVoidedScans([{ uid: 'U001', mealId: 1 }])
+    expect(await db.scanQueue.get(id)).toBeUndefined()
+  })
+
+  it('keeps an unsent re-scan of a pair that was voided earlier', async () => {
+    // Volunteer re-scans after an admin voided the first pickup; the new scan has not
+    // been flushed yet. Deleting it would lose a box the volunteer already handed out.
+    const rescan = await queueScan('U001', 1)
+    await confirmScan(rescan.id)
+    await removeVoidedScans([{ uid: 'U001', mealId: 1 }])
+    expect((await getPendingScans()).map((s) => s.id)).toEqual([rescan.id])
+  })
+
+  it('still removes a refused row and leaves other uid+meal pairs alone', async () => {
+    const refused = await db.scanQueue.add({ uid: 'U001', mealId: 1, scannedAt: new Date().toISOString(), synced: false, clientScanId: 'r', refused: 'Quota exceeded' })
+    const other = await db.scanQueue.add({ uid: 'U001', mealId: 2, scannedAt: new Date().toISOString(), synced: true, clientScanId: 'o' })
+    await removeVoidedScans([{ uid: 'U001', mealId: 1 }])
+    expect(await db.scanQueue.get(refused)).toBeUndefined()
+    expect(await db.scanQueue.get(other)).toBeDefined()
   })
 })
