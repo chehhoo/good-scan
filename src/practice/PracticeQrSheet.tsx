@@ -1,0 +1,159 @@
+/**
+ * Printable QR code sheet for practice mode.
+ * Route: /practice/qr  — volunteers open this on a laptop and scan the codes.
+ * Uses the qrcode.react library (already available via dynamic import of QRCodeSVG).
+ * Falls back to a plain UID string if the library is unavailable.
+ */
+import { useEffect, useState } from 'react'
+import { PRACTICE_PROFILES, PRACTICE_REGISTER_MEALS } from './practiceData'
+
+// Dynamic import so it doesn't bloat the main bundle
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let QRCodeSVG: React.ComponentType<any> | null = null
+
+const MEAL_NAMES: Record<number, string> = {
+  201: '午餐 Lunch (Westin)',
+  202: '晚餐 Dinner (Hilton)',
+}
+
+interface QrCardProps {
+  uid: string
+  name: string
+  nameEng: string
+  scenario: string
+  meals: { mealId: number; qty: number }[]
+  note?: string
+}
+
+function QrCard({ uid, name, nameEng, scenario, meals, note }: QrCardProps) {
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    if (QRCodeSVG) { setLoaded(true); return }
+    import('qrcode.react').then((m) => {
+      QRCodeSVG = m.QRCodeSVG
+      setLoaded(true)
+    }).catch(() => setLoaded(true))
+  }, [])
+
+  return (
+    <div className="border-2 border-gray-300 rounded-xl p-4 flex flex-col items-center gap-2 bg-white break-inside-avoid w-48">
+      <div className="text-center">
+        <div className="text-lg font-bold text-gray-900">{name}</div>
+        <div className="text-xs text-gray-500">{nameEng}</div>
+      </div>
+
+      {loaded && QRCodeSVG
+        ? <QRCodeSVG value={uid} size={128} level="M" />
+        : (
+          <div className="w-32 h-32 flex items-center justify-center border-2 border-dashed border-gray-300 rounded text-xs text-gray-500 font-mono text-center">
+            UID<br />{uid}
+          </div>
+        )
+      }
+
+      <div className="font-mono text-sm font-bold text-gray-700 tracking-wider">{uid}</div>
+
+      <div className="text-center">
+        {meals.length === 0
+          ? <span className="text-xs text-red-600 font-semibold">無餐食 No meals ordered</span>
+          : meals.map(({ mealId, qty }) => (
+            <div key={mealId} className="text-xs text-gray-700">
+              {MEAL_NAMES[mealId] ?? `Meal ${mealId}`} × {qty}盒
+            </div>
+          ))
+        }
+      </div>
+
+      <div className="text-xs font-semibold text-blue-700 text-center border-t border-gray-200 pt-1 w-full">{scenario}</div>
+      {note && <div className="text-[10px] text-gray-500 text-center">{note}</div>}
+    </div>
+  )
+}
+
+export default function PracticeQrSheet() {
+  const cards = PRACTICE_PROFILES.map((p) => {
+    const meals = PRACTICE_REGISTER_MEALS
+      .filter((r) => r.householdId === p.householdId)
+      .map((r) => ({ mealId: r.mealId, qty: r.qty }))
+      // De-dup: same meal may appear from multiple register records
+      .reduce<{ mealId: number; qty: number }[]>((acc, cur) => {
+        if (!acc.find((a) => a.mealId === cur.mealId)) acc.push(cur)
+        return acc
+      }, [])
+
+    const scenarios: Record<string, { scenario: string; note?: string }> = {
+      P001: { scenario: '單人 Solo · 1盒', note: '第2次掃描 → 超出配額' },
+      P002: { scenario: '家庭2人 · 代取', note: '與 P003 共享配額' },
+      P003: { scenario: '家庭2人 · 代取', note: '與 P002 共享配額' },
+      P004: { scenario: '無訂餐 No order', note: '應顯示錯誤' },
+      P005: { scenario: '家庭4人 · 第1盒', note: '父 — 與 P006–P008 共享4盒' },
+      P006: { scenario: '家庭4人 · 第2盒', note: '母 — 與 P005 P007 P008 共享' },
+      P007: { scenario: '家庭4人 · 第3盒', note: '子 — 與 P005 P006 P008 共享' },
+      P008: { scenario: '家庭4人 · 第4盒', note: '女 — 最後一盒，之後超額' },
+    }
+
+    return { ...p, meals, ...(scenarios[p.uid] ?? { scenario: '' }) }
+  })
+
+  return (
+    <div className="min-h-screen bg-white p-6 print:p-2">
+      {/* Header — hidden on print */}
+      <div className="print:hidden mb-6">
+        <h1 className="text-2xl font-bold text-gray-900">練習模式 QR 測試卡 · Practice QR Cards</h1>
+        <p className="text-gray-600 mt-1">列印此頁，讓義工互相掃描練習。Print this page and hand the cards to volunteers for scanning practice.</p>
+        <div className="mt-3 flex gap-3 flex-wrap text-sm">
+          <a href="/?practice=1" className="px-3 py-1 bg-blue-600 text-white rounded-lg hover:bg-blue-500">← 返回練習模式 Back to Practice</a>
+          <button onClick={() => window.print()} className="px-3 py-1 bg-gray-700 text-white rounded-lg hover:bg-gray-600">🖨 列印 Print</button>
+        </div>
+      </div>
+
+      {/* Print header */}
+      <div className="hidden print:block mb-4 border-b-2 border-gray-400 pb-2">
+        <h1 className="text-xl font-bold">好器皿 Good Vessel · 義工掃描練習卡</h1>
+        <p className="text-sm text-gray-600">掃描以下 QR Code 在練習模式 (?practice=1) 中測試不同情境 · 掃描後此卡不會記錄任何正式資料</p>
+      </div>
+
+      {/* Scenario table for print */}
+      <div className="hidden print:block mb-6 text-sm">
+        <table className="w-full border-collapse border border-gray-400 text-xs">
+          <thead><tr className="bg-gray-100">
+            <th className="border border-gray-400 px-2 py-1 text-left">UID</th>
+            <th className="border border-gray-400 px-2 py-1 text-left">姓名</th>
+            <th className="border border-gray-400 px-2 py-1 text-left">情境</th>
+            <th className="border border-gray-400 px-2 py-1 text-left">預期結果</th>
+          </tr></thead>
+          <tbody>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P001</td><td className="border border-gray-400 px-2 py-1">朱大明</td><td className="border border-gray-400 px-2 py-1">單人，1盒午餐</td><td className="border border-gray-400 px-2 py-1">第1次→成功；第2次→超出配額</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P002</td><td className="border border-gray-400 px-2 py-1">李小紅</td><td className="border border-gray-400 px-2 py-1">家庭2人，共2盒</td><td className="border border-gray-400 px-2 py-1">第1次→成功；第2次→家庭代取</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P003</td><td className="border border-gray-400 px-2 py-1">王建國</td><td className="border border-gray-400 px-2 py-1">同家庭（P002）</td><td className="border border-gray-400 px-2 py-1">可取第2盒（若P002已取第1盒）</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P004</td><td className="border border-gray-400 px-2 py-1">陳美玲</td><td className="border border-gray-400 px-2 py-1">無訂餐</td><td className="border border-gray-400 px-2 py-1">紅色錯誤：無訂餐記錄</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P005</td><td className="border border-gray-400 px-2 py-1">張偉（父）</td><td className="border border-gray-400 px-2 py-1">家庭4人，共4盒</td><td className="border border-gray-400 px-2 py-1">第1次→成功；顯示「家庭第1盒」</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P006</td><td className="border border-gray-400 px-2 py-1">張淑芬（母）</td><td className="border border-gray-400 px-2 py-1">同家庭（P005–P008）</td><td className="border border-gray-400 px-2 py-1">第2盒→顯示「家庭第2盒」</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P007</td><td className="border border-gray-400 px-2 py-1">張志遠（子）</td><td className="border border-gray-400 px-2 py-1">同家庭（P005–P008）</td><td className="border border-gray-400 px-2 py-1">第3盒→顯示「家庭第3盒」</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P008</td><td className="border border-gray-400 px-2 py-1">張雅婷（女）</td><td className="border border-gray-400 px-2 py-1">同家庭（P005–P008）</td><td className="border border-gray-400 px-2 py-1">第4盒→最後一盒；再掃描→超出配額</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* QR cards grid */}
+      <div className="flex flex-wrap gap-4 justify-center print:justify-start">
+        {cards.map((c) => (
+          <QrCard
+            key={c.uid}
+            uid={c.uid}
+            name={c.cnName}
+            nameEng={`${c.firstName} ${c.lastName}`}
+            scenario={c.scenario}
+            meals={c.meals}
+            note={c.note}
+          />
+        ))}
+      </div>
+
+      <div className="mt-8 hidden print:block text-xs text-gray-400 text-center border-t border-gray-200 pt-2">
+        好器皿義工系統 · 練習卡 · 此卡僅供培訓用途，不代表真實與會者資料
+      </div>
+    </div>
+  )
+}
