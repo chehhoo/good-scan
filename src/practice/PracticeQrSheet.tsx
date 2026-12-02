@@ -70,7 +70,7 @@ function AppQrPage() {
       {/* Scenario legend — always shown below the app QR */}
       <div className="w-full max-w-2xl print:max-w-none">
         <h2 className="text-sm font-bold text-gray-700 mb-2">情境說明 · Scenario Guide</h2>
-        <table className="w-full border-collapse border border-gray-400 text-[11px] print:text-[10px]">
+        <table className="w-full border-collapse border border-gray-400 text-[11px] print:text-[10px] text-gray-900">
           <thead><tr className="bg-gray-100">
             <th className="border border-gray-400 px-1.5 py-0.5 text-left">UID</th>
             <th className="border border-gray-400 px-1.5 py-0.5 text-left">姓名</th>
