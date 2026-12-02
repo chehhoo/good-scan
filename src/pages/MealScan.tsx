@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import QrScanner from '../components/QrScanner'
 import { db, lookupByUid, queueScan, deleteScan, confirmScan, type CachedMeal, type CachedRegisterMeal } from '../db/localDb'
 import { playSuccess, playExceeded, playError, vibrateSuccess, vibrateExceeded, vibrateError } from '../utils/sound'
-import { prettyTime } from '../utils/time'
+import { prettyTime, getNow } from '../utils/time'
 
 interface PickupRecord {
   name: string
@@ -592,7 +592,7 @@ function formatDate(iso: string): string {
  * - If no meal is active right now, returns the next upcoming meal
  */
 function detectCurrentMeal(meals: CachedMeal[]): number | undefined {
-  const now = new Date()
+  const now = getNow()
   const todayStr = [
     now.getFullYear(),
     String(now.getMonth() + 1).padStart(2, '0'),
@@ -697,7 +697,7 @@ function MealPillBar({
             {/* Scrollable meal list grouped by date */}
             <div className="overflow-y-auto flex-1 px-4 py-3 space-y-5">
               {groupByDate(meals).map(({ date, meals: dayMeals }) => {
-                const now = new Date()
+                const now = getNow()
                 const todayStr = [
                   now.getFullYear(),
                   String(now.getMonth() + 1).padStart(2, '0'),

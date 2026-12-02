@@ -1,3 +1,17 @@
+/**
+ * Returns the current time, overridden by ?mockDate=<ISO> when present.
+ * Dev/testing only — lets volunteers test meal auto-detection at any time:
+ *   http://localhost:5173/?mockDate=2026-12-26T10:00:00
+ */
+export function getNow(): Date {
+  const param = new URLSearchParams(window.location.search).get('mockDate')
+  if (param) {
+    const d = new Date(param)
+    if (!isNaN(d.getTime())) return d
+  }
+  return new Date()
+}
+
 export function prettyTime(iso: string): string {
   const d = new Date(iso)
   const diffMin = Math.floor((Date.now() - d.getTime()) / 60000)
