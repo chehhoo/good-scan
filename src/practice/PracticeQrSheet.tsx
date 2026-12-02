@@ -16,6 +16,43 @@ const MEAL_NAMES: Record<number, string> = {
   202: '晚餐 Dinner (Hilton)',
 }
 
+const PRACTICE_URL = 'https://scan.goodvessel.org/?practice=1'
+
+function AppQrCard() {
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    if (QRCodeSVG) { setLoaded(true); return }
+    import('qrcode.react').then((m) => {
+      QRCodeSVG = m.QRCodeSVG
+      setLoaded(true)
+    }).catch(() => setLoaded(true))
+  }, [])
+
+  return (
+    <div className="border-4 border-blue-600 rounded-2xl p-6 flex flex-col items-center gap-3 bg-blue-50 break-inside-avoid w-64">
+      <div className="text-center">
+        <div className="text-xl font-bold text-blue-900">🎓 開啟練習模式</div>
+        <div className="text-sm text-blue-700 font-medium">Launch Practice Mode</div>
+      </div>
+
+      {loaded && QRCodeSVG
+        ? <QRCodeSVG value={PRACTICE_URL} size={180} level="M" />
+        : (
+          <div className="w-44 h-44 flex items-center justify-center border-2 border-dashed border-blue-300 rounded text-xs text-blue-500 font-mono text-center break-all p-2">
+            {PRACTICE_URL}
+          </div>
+        )
+      }
+
+      <div className="text-[11px] text-blue-600 font-mono text-center break-all">{PRACTICE_URL}</div>
+      <div className="text-xs text-blue-700 text-center border-t border-blue-200 pt-2 w-full">
+        掃描後在手機上安裝練習版 · Scan to open on phone
+      </div>
+    </div>
+  )
+}
+
 interface QrCardProps {
   uid: string
   name: string
@@ -134,6 +171,18 @@ export default function PracticeQrSheet() {
             <tr><td className="border border-gray-400 px-2 py-1 font-mono">P008</td><td className="border border-gray-400 px-2 py-1">張雅婷（女）</td><td className="border border-gray-400 px-2 py-1">同家庭（P005–P008）</td><td className="border border-gray-400 px-2 py-1">第4盒→最後一盒；再掃描→超出配額</td></tr>
           </tbody>
         </table>
+      </div>
+
+      {/* App launch QR */}
+      <div className="flex justify-center mb-6 print:justify-start">
+        <AppQrCard />
+      </div>
+
+      {/* Divider */}
+      <div className="flex items-center gap-3 mb-4">
+        <div className="flex-1 border-t-2 border-gray-300" />
+        <span className="text-sm font-semibold text-gray-500 whitespace-nowrap">練習掃描卡 · Attendee Scan Cards</span>
+        <div className="flex-1 border-t-2 border-gray-300" />
       </div>
 
       {/* QR cards grid */}
