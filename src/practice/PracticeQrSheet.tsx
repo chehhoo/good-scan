@@ -84,9 +84,13 @@ export default function PracticeQrSheet() {
 
     const scenarios: Record<string, { scenario: string; note?: string }> = {
       P001: { scenario: '單人 Solo · 1盒', note: '第2次掃描 → 超出配額' },
-      P002: { scenario: '家庭 Family · 代取', note: '與 P003 共享配額' },
-      P003: { scenario: '家庭 Family · 代取', note: '與 P002 共享配額' },
+      P002: { scenario: '家庭2人 · 代取', note: '與 P003 共享配額' },
+      P003: { scenario: '家庭2人 · 代取', note: '與 P002 共享配額' },
       P004: { scenario: '無訂餐 No order', note: '應顯示錯誤' },
+      P005: { scenario: '家庭4人 · 第1盒', note: '父 — 與 P006–P008 共享4盒' },
+      P006: { scenario: '家庭4人 · 第2盒', note: '母 — 與 P005 P007 P008 共享' },
+      P007: { scenario: '家庭4人 · 第3盒', note: '子 — 與 P005 P006 P008 共享' },
+      P008: { scenario: '家庭4人 · 第4盒', note: '女 — 最後一盒，之後超額' },
     }
 
     return { ...p, meals, ...(scenarios[p.uid] ?? { scenario: '' }) }
@@ -124,6 +128,10 @@ export default function PracticeQrSheet() {
             <tr><td className="border border-gray-400 px-2 py-1 font-mono">P002</td><td className="border border-gray-400 px-2 py-1">李小紅</td><td className="border border-gray-400 px-2 py-1">家庭2人，共2盒</td><td className="border border-gray-400 px-2 py-1">第1次→成功；第2次→家庭代取</td></tr>
             <tr><td className="border border-gray-400 px-2 py-1 font-mono">P003</td><td className="border border-gray-400 px-2 py-1">王建國</td><td className="border border-gray-400 px-2 py-1">同家庭（P002）</td><td className="border border-gray-400 px-2 py-1">可取第2盒（若P002已取第1盒）</td></tr>
             <tr><td className="border border-gray-400 px-2 py-1 font-mono">P004</td><td className="border border-gray-400 px-2 py-1">陳美玲</td><td className="border border-gray-400 px-2 py-1">無訂餐</td><td className="border border-gray-400 px-2 py-1">紅色錯誤：無訂餐記錄</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P005</td><td className="border border-gray-400 px-2 py-1">張偉（父）</td><td className="border border-gray-400 px-2 py-1">家庭4人，共4盒</td><td className="border border-gray-400 px-2 py-1">第1次→成功；顯示「家庭第1盒」</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P006</td><td className="border border-gray-400 px-2 py-1">張淑芬（母）</td><td className="border border-gray-400 px-2 py-1">同家庭（P005–P008）</td><td className="border border-gray-400 px-2 py-1">第2盒→顯示「家庭第2盒」</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P007</td><td className="border border-gray-400 px-2 py-1">張志遠（子）</td><td className="border border-gray-400 px-2 py-1">同家庭（P005–P008）</td><td className="border border-gray-400 px-2 py-1">第3盒→顯示「家庭第3盒」</td></tr>
+            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P008</td><td className="border border-gray-400 px-2 py-1">張雅婷（女）</td><td className="border border-gray-400 px-2 py-1">同家庭（P005–P008）</td><td className="border border-gray-400 px-2 py-1">第4盒→最後一盒；再掃描→超出配額</td></tr>
           </tbody>
         </table>
       </div>
