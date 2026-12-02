@@ -8,6 +8,10 @@ import StatusDot from './components/StatusDot'
 import UpdatePrompt from './components/UpdatePrompt'
 import { db, markSynced, markRefused, getPendingScans, getPendingCount, getRefusedScans, dismissRefusedScan, removeVoidedScans, replaceServerScans, type ScanQueueItem } from './db/localDb'
 import { syncApi, eventApi, type ActiveEvent } from './api/client'
+import { seedPracticeDb, resetPracticeScans } from './practice/practiceData'
+
+const PRACTICE_MODE = new URLSearchParams(window.location.search).get('practice') === '1'
+const PRACTICE_RESET_MS = 30 * 60 * 1000 // auto-clear scans every 30 min
 
 type Tab = 'meal' | 'checkin' | 'info' | 'history'
 
@@ -106,6 +110,18 @@ export default function App() {
 
   // Initial cache warm-up + periodic sync
   useEffect(() => {
+    if (PRACTICE_MODE) {
+      seedPracticeDb().then(() => {
+        setLastSyncAt(new Date())
+        refreshPendingCount()
+      })
+      // Auto-reset scan queue every 30 min in practice mode
+      const resetInterval = setInterval(async () => {
+        await resetPracticeScans()
+        refreshPendingCount()
+      }, PRACTICE_RESET_MS)
+      return () => clearInterval(resetInterval)
+    }
     warmUpCache()
     refreshPendingCount()
     const stored = localStorage.getItem('lastCacheSyncAt')
@@ -212,6 +228,7 @@ export default function App() {
   }
 
   async function flushQueue() {
+    if (PRACTICE_MODE) return  // never flush practice scans to good-api
     // One flush at a time — on slow WiFi a request can outlast the 10s interval
     if (flushing.current) return
     flushing.current = true
@@ -253,7 +270,7 @@ export default function App() {
     return reason
   }
 
-  if (!token) {
+  if (!token && !PRACTICE_MODE) {
     return <LoginPage onLogin={(t) => { setToken(t); warmUpCache() }} />
   }
 
@@ -284,7 +301,7 @@ export default function App() {
               >{highContrast ? '☀️' : '🌙'}</button>
             </span>
             <span className="text-sm font-bold tracking-wide">
-              {activeEvent ? `${activeEvent.name}${activeEvent.nameEng ? ` ${activeEvent.nameEng}` : ''}` : 'Scan'}
+              {PRACTICE_MODE ? '練習模式 Practice' : activeEvent ? `${activeEvent.name}${activeEvent.nameEng ? ` ${activeEvent.nameEng}` : ''}` : 'Scan'}
             </span>
           </div>
         </div>
@@ -338,6 +355,20 @@ export default function App() {
         <div className="flex items-center justify-between gap-2 px-4 py-2 bg-orange-900/80 border-b border-orange-700 text-orange-200 text-xs shrink-0">
           <span>⚠ 儲存空間不足 80%，請同步後清除舊資料 Storage nearly full — sync now</span>
           <button onClick={() => setStorageWarning(false)} className="text-orange-400 shrink-0">✕</button>
+        </div>
+      )}
+
+      {/* Practice mode banner */}
+      {PRACTICE_MODE && (
+        <div className="flex items-center justify-between gap-2 px-4 py-2 bg-yellow-700/90 border-b border-yellow-500 text-yellow-100 text-xs shrink-0">
+          <span className="font-semibold">🎓 練習模式 Practice Mode · 掃描不會記錄 Scans are not saved · 每30分鐘自動重置 Auto-resets every 30 min</span>
+          <div className="flex gap-2 shrink-0">
+            <button
+              onClick={async () => { await resetPracticeScans(); refreshPendingCount() }}
+              className="text-yellow-100 border border-yellow-400 rounded px-2 py-0.5 hover:bg-yellow-600"
+            >重置 Reset</button>
+            <a href="/?practice=qr" target="_blank" className="text-yellow-100 border border-yellow-400 rounded px-2 py-0.5 hover:bg-yellow-600">QR 卡 Cards</a>
+          </div>
         </div>
       )}
 
