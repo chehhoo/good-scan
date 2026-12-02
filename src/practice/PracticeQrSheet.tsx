@@ -33,8 +33,8 @@ function AppQrPage() {
   const loaded = useQrLoaded()
 
   return (
-    /* Page 1: full-height on print, page break after */
-    <div className="print:h-screen print:flex print:flex-col print:items-center print:justify-center print:break-after-page mb-8 print:mb-0">
+    /* Page 1: page break after, vertically centred on print */
+    <div className="print:flex print:flex-col print:items-center print:justify-center print:break-after-page mb-8 print:mb-0">
 
       {/* Screen-only header */}
       <div className="print:hidden mb-6">
@@ -60,8 +60,8 @@ function AppQrPage() {
             <div className="text-base text-blue-700 font-medium">Launch Practice Mode</div>
           </div>
           {loaded && QRCodeSVG
-            ? <QRCodeSVG value={PRACTICE_URL} size={220} level="M" />
-            : <div className="w-56 h-56 flex items-center justify-center border-2 border-dashed border-blue-300 rounded text-xs text-blue-500 font-mono text-center break-all p-2">{PRACTICE_URL}</div>
+            ? <QRCodeSVG value={PRACTICE_URL} size={160} level="M" className="print:block" />
+            : <div className="w-40 h-40 flex items-center justify-center border-2 border-dashed border-blue-300 rounded text-xs text-blue-500 font-mono text-center break-all p-2">{PRACTICE_URL}</div>
           }
           <div className="text-xs text-blue-600 font-mono text-center break-all">{PRACTICE_URL}</div>
         </div>
@@ -70,22 +70,26 @@ function AppQrPage() {
       {/* Scenario legend — always shown below the app QR */}
       <div className="w-full max-w-2xl print:max-w-none">
         <h2 className="text-sm font-bold text-gray-700 mb-2">情境說明 · Scenario Guide</h2>
-        <table className="w-full border-collapse border border-gray-400 text-xs">
+        <table className="w-full border-collapse border border-gray-400 text-[11px] print:text-[10px]">
           <thead><tr className="bg-gray-100">
-            <th className="border border-gray-400 px-2 py-1 text-left">UID</th>
-            <th className="border border-gray-400 px-2 py-1 text-left">姓名</th>
-            <th className="border border-gray-400 px-2 py-1 text-left">情境</th>
-            <th className="border border-gray-400 px-2 py-1 text-left">預期結果</th>
+            <th className="border border-gray-400 px-1.5 py-0.5 text-left">UID</th>
+            <th className="border border-gray-400 px-1.5 py-0.5 text-left">姓名</th>
+            <th className="border border-gray-400 px-1.5 py-0.5 text-left">情境</th>
+            <th className="border border-gray-400 px-1.5 py-0.5 text-left">預期結果</th>
           </tr></thead>
           <tbody>
-            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P001</td><td className="border border-gray-400 px-2 py-1">朱大明</td><td className="border border-gray-400 px-2 py-1">單人，1盒午餐</td><td className="border border-gray-400 px-2 py-1">第1次→成功；第2次→超出配額</td></tr>
-            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P002</td><td className="border border-gray-400 px-2 py-1">李小紅</td><td className="border border-gray-400 px-2 py-1">家庭2人，共2盒</td><td className="border border-gray-400 px-2 py-1">第1次→成功；第2次→家庭代取</td></tr>
-            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P003</td><td className="border border-gray-400 px-2 py-1">王建國</td><td className="border border-gray-400 px-2 py-1">同家庭（P002）</td><td className="border border-gray-400 px-2 py-1">可取第2盒（若P002已取第1盒）</td></tr>
-            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P004</td><td className="border border-gray-400 px-2 py-1">陳美玲</td><td className="border border-gray-400 px-2 py-1">無訂餐</td><td className="border border-gray-400 px-2 py-1">紅色錯誤：無訂餐記錄</td></tr>
-            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P005</td><td className="border border-gray-400 px-2 py-1">張偉（父）</td><td className="border border-gray-400 px-2 py-1">家庭4人，共4盒</td><td className="border border-gray-400 px-2 py-1">第1次→成功；顯示「家庭第1盒」</td></tr>
-            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P006</td><td className="border border-gray-400 px-2 py-1">張淑芬（母）</td><td className="border border-gray-400 px-2 py-1">同家庭（P005–P008）</td><td className="border border-gray-400 px-2 py-1">第2盒→顯示「家庭第2盒」</td></tr>
-            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P007</td><td className="border border-gray-400 px-2 py-1">張志遠（子）</td><td className="border border-gray-400 px-2 py-1">同家庭（P005–P008）</td><td className="border border-gray-400 px-2 py-1">第3盒→顯示「家庭第3盒」</td></tr>
-            <tr><td className="border border-gray-400 px-2 py-1 font-mono">P008</td><td className="border border-gray-400 px-2 py-1">張雅婷（女）</td><td className="border border-gray-400 px-2 py-1">同家庭（P005–P008）</td><td className="border border-gray-400 px-2 py-1">第4盒→最後一盒；再掃描→超出配額</td></tr>
+            {[
+              ['P001','朱大明','單人，1盒午餐','第1次→成功；第2次→超出配額'],
+              ['P002','李小紅','家庭2人，共2盒','第1次→成功；第2次→家庭代取'],
+              ['P003','王建國','同家庭（P002）','可取第2盒（若P002已取第1盒）'],
+              ['P004','陳美玲','無訂餐','紅色錯誤：無訂餐記錄'],
+              ['P005','張偉（父）','家庭4人，共4盒','第1次→成功；顯示「家庭第1盒」'],
+              ['P006','張淑芬（母）','同家庭（P005–P008）','第2盒→顯示「家庭第2盒」'],
+              ['P007','張志遠（子）','同家庭（P005–P008）','第3盒→顯示「家庭第3盒」'],
+              ['P008','張雅婷（女）','同家庭（P005–P008）','第4盒→最後一盒；再掃描→超出配額'],
+            ].map(([uid, name, scenario, result]) => (
+              <tr key={uid}><td className="border border-gray-400 px-1.5 py-0.5 font-mono">{uid}</td><td className="border border-gray-400 px-1.5 py-0.5">{name}</td><td className="border border-gray-400 px-1.5 py-0.5">{scenario}</td><td className="border border-gray-400 px-1.5 py-0.5">{result}</td></tr>
+            ))}
           </tbody>
         </table>
       </div>
@@ -113,8 +117,8 @@ function QrCard({ uid, name, nameEng, scenario, meals, note }: QrCardProps) {
       </div>
 
       {loaded && QRCodeSVG
-        ? <QRCodeSVG value={uid} size={96} level="M" />
-        : <div className="w-24 h-24 flex items-center justify-center border-2 border-dashed border-gray-300 rounded text-[10px] text-gray-500 font-mono text-center">UID<br />{uid}</div>
+        ? <QRCodeSVG value={uid} size={120} level="M" />
+        : <div className="w-28 h-28 flex items-center justify-center border-2 border-dashed border-gray-300 rounded text-[10px] text-gray-500 font-mono text-center">UID<br />{uid}</div>
       }
 
       <div className="font-mono text-xs font-bold text-gray-700 tracking-wider">{uid}</div>
@@ -178,8 +182,8 @@ export default function PracticeQrSheet() {
           ))}
         </div>
 
-        {/* Print layout: 4×2 grid fills page 2 */}
-        <div className="hidden print:grid print:grid-cols-4 print:gap-3">
+        {/* Print layout: 3×3 grid fills page 2 (8 cards = 3 rows) */}
+        <div className="hidden print:grid print:grid-cols-3 print:gap-3">
           {cards.map((c) => (
             <QrCard key={c.uid} uid={c.uid} name={c.cnName} nameEng={`${c.firstName} ${c.lastName}`} scenario={c.scenario} meals={c.meals} note={c.note} />
           ))}
