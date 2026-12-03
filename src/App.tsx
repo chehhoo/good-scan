@@ -282,7 +282,7 @@ export default function App() {
         <div className="flex items-center gap-2">
           <img src="/logo.svg" alt="Good Vessel" className="w-8 h-8 rounded-xl shrink-0" />
           <div className="flex flex-col leading-tight">
-            <span className="text-[10px] text-blue-300 font-medium tracking-widest uppercase flex items-center gap-1">
+            <span className="text-[10px] text-blue-300 font-bold tracking-widest uppercase flex items-center gap-1">
               Good Vessel · 好器皿
               {' '}
               <span
