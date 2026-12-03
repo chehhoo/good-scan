@@ -286,7 +286,7 @@ export default function App() {
               Good Vessel · 好器皿
               {' '}
               <span
-                className={`font-normal select-none ${manualEntryEnabled && !import.meta.env.DEV ? 'text-yellow-400' : 'text-blue-400'}`}
+                className={`select-none text-[10px] font-bold px-1.5 py-0.5 rounded-md ${manualEntryEnabled && !import.meta.env.DEV ? 'bg-yellow-500/20 text-yellow-300' : 'bg-blue-700 text-blue-200'}`}
                 onClick={handleVersionTap}
               >v{__APP_VERSION__}</span>
               <button
