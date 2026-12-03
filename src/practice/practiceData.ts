@@ -31,8 +31,8 @@ export const PRACTICE_PROFILES = [
 ]
 
 export const PRACTICE_MEALS = [
-  { id: 201, uid: '', name: '午餐 Lunch',   date: today, type: 2, location: 1, startTime: '00:00:00', endTime: '23:59:00', price: 0 },
-  { id: 202, uid: '', name: '晚餐 Dinner',  date: today, type: 3, location: 2, startTime: '00:00:00', endTime: '23:59:00', price: 0 },
+  { id: 201, uid: '', name: '午餐 Lunch',   date: today, type: 2, location: 0, startTime: '00:00:00', endTime: '23:59:00', price: 0 },
+  { id: 202, uid: '', name: '晚餐 Dinner',  date: today, type: 3, location: 0, startTime: '00:00:00', endTime: '23:59:00', price: 0 },
 ]
 
 export const PRACTICE_REGISTER_MEALS = [

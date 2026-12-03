@@ -25,8 +25,8 @@ function useQrLoaded() {
 const PRACTICE_URL = 'https://scan.goodvessel.org/?practice=1'
 
 const MEAL_NAMES: Record<number, string> = {
-  201: '午餐 Lunch (Westin)',
-  202: '晚餐 Dinner (Hilton)',
+  201: '午餐 Lunch',
+  202: '晚餐 Dinner',
 }
 
 function AppQrPage() {
