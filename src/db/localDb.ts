@@ -21,7 +21,7 @@ export interface CachedMeal {
   startTime: string
   endTime: string
   type: number     // 1=Breakfast 2=Lunch 3=Dinner
-  location: number // 1=Westin 2=Hilton
+  location: number // venue id from good-api (0 = not set)
   price: number
 }
 
@@ -232,5 +232,11 @@ export async function dismissRefusedScan(id: number) {
 
 export async function deleteScan(id: number) {
   return db.scanQueue.delete(id)
+}
+
+/** Returns true when cached meals span two or more distinct non-zero venue IDs. */
+export function hasMultipleVenues(meals: CachedMeal[]): boolean {
+  const ids = new Set(meals.map((m) => m.location).filter((l) => l > 0))
+  return ids.size >= 2
 }
 

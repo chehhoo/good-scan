@@ -7,7 +7,7 @@
  */
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { lookupByUid, queueScan, confirmScan, markSynced, markRefused, getPendingScans, removeVoidedScans, replaceServerScans, db } from './localDb'
+import { lookupByUid, queueScan, confirmScan, markSynced, markRefused, getPendingScans, removeVoidedScans, replaceServerScans, hasMultipleVenues, db, type CachedMeal } from './localDb'
 
 // Re-open the DB fresh for every test
 beforeEach(async () => {
@@ -300,5 +300,33 @@ describe('replaceServerScans', () => {
     // the server's copy of 'b' is stored once, as synced
     const b = (await db.scanQueue.toArray()).filter((r) => r.clientScanId === 'b')
     expect(b.map((r) => r.synced)).toEqual([true])
+  })
+})
+
+// ── hasMultipleVenues ────────────────────────────────────────────────────────
+
+function meal(id: number, location: number): CachedMeal {
+  return { id, uid: '', name: 'Meal', date: '2026-12-27', startTime: '12:00:00', endTime: '13:00:00', type: 2, location, price: 0 }
+}
+
+describe('hasMultipleVenues', () => {
+  it('returns false when all meals have location 0 (not set)', () => {
+    expect(hasMultipleVenues([meal(1, 0), meal(2, 0)])).toBe(false)
+  })
+
+  it('returns false when all meals have the same non-zero location (e.g. all loc 11)', () => {
+    expect(hasMultipleVenues([meal(1, 11), meal(2, 11)])).toBe(false)
+  })
+
+  it('returns false when only one distinct non-zero location exists (mix of 0 and 11)', () => {
+    expect(hasMultipleVenues([meal(1, 0), meal(2, 11), meal(3, 0)])).toBe(false)
+  })
+
+  it('returns true when two distinct non-zero locations exist (loc 11 and loc 8)', () => {
+    expect(hasMultipleVenues([meal(1, 11), meal(2, 8)])).toBe(true)
+  })
+
+  it('returns false for an empty list', () => {
+    expect(hasMultipleVenues([])).toBe(false)
   })
 })

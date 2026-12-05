@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { db, type CachedMeal, lookupByUid } from '../db/localDb'
+import { db, type CachedMeal, lookupByUid, hasMultipleVenues } from '../db/localDb'
 
 interface MealStat {
   meal: CachedMeal
@@ -21,6 +21,7 @@ type LookupResult = Awaited<ReturnType<typeof lookupByUid>>
 
 export default function MealInfo({ refreshKey, onSync }: Props) {
   const [mealStats, setMealStats] = useState<MealStat[]>([])
+  const [multiVenue, setMultiVenue] = useState(false)
   const [statsLoading, setStatsLoading] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null)
@@ -56,6 +57,7 @@ export default function MealInfo({ refreshKey, onSync }: Props) {
           .filter((s) => s.ordered > 0)
           .sort((a, b) => a.meal.date.localeCompare(b.meal.date) || a.meal.type - b.meal.type)
       )
+      setMultiVenue(hasMultipleVenues(allMeals))
       setLastRefresh(new Date())
     } finally {
       setStatsLoading(false)
@@ -162,7 +164,7 @@ export default function MealInfo({ refreshKey, onSync }: Props) {
                         <div>
                           <p className="text-sm font-medium">{mealTypeLabel(meal.type)}</p>
                           <p className="text-xs text-blue-400">{meal.date} {meal.startTime?.slice(0,5)}</p>
-                          {venue && (
+                          {multiVenue && venue && (
                             <span className="inline-block text-xs px-1.5 py-0.5 rounded mt-0.5" style={{ background: venue.bg, color: venue.text }}>{venue.label}</span>
                           )}
                         </div>
@@ -209,7 +211,7 @@ export default function MealInfo({ refreshKey, onSync }: Props) {
                           <p className="text-xs text-blue-400 mt-0.5">
                             {meal.startTime?.slice(0, 5)}–{meal.endTime?.slice(0, 5)}
                           </p>
-                          {venue && (
+                          {multiVenue && venue && (
                             <span
                               className="inline-block text-xs font-medium mt-1 px-2 py-0.5 rounded"
                               style={{ background: venue.bg, color: venue.text }}
