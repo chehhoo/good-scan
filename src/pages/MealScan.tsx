@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import QrScanner from '../components/QrScanner'
-import { db, lookupByUid, queueScan, deleteScan, confirmScan, type CachedMeal, type CachedRegisterMeal } from '../db/localDb'
+import { db, lookupByUid, queueScan, deleteScan, confirmScan, hasMultipleVenues, type CachedMeal, type CachedRegisterMeal } from '../db/localDb'
 import { playSuccess, playExceeded, playError, vibrateSuccess, vibrateExceeded, vibrateError } from '../utils/sound'
 import { prettyTime } from '../utils/time'
 
@@ -44,6 +44,11 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
     () => db.meals.orderBy('date').toArray().then((m) => m.sort((a, b) => a.date.localeCompare(b.date) || a.type - b.type)),
     [],
     [] as CachedMeal[]
+  )
+  const multiVenue = useLiveQuery(
+    () => db.meals.toArray().then(hasMultipleVenues),
+    [],
+    false
   )
   const [selectedMealId, setSelectedMealId] = useState<number | undefined>(undefined)
   const [loading, setLoading] = useState(false)
@@ -320,6 +325,7 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
         onSelect={(id) => { setSelectedMealId(id); if (result) void reset() }}
         open={pickerOpen}
         onOpenChange={setPickerOpen}
+        multiVenue={multiVenue ?? false}
       />
 
       {/* Camera scanner */}
@@ -473,7 +479,7 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
                 <span className={`text-lg transition-transform ${mealPlansExpanded ? 'rotate-180' : ''}`}>▼</span>
               </button>
 
-              {mealPlansExpanded && (() => { const showLocation = result.mealPlans.some(r => r.meal.location); return (
+              {mealPlansExpanded && (() => { const showLocation = multiVenue; return (
                 <div className="overflow-x-auto bg-blue-950/40">
                   <table className="w-full text-sm" style={{ fontVariantNumeric: 'tabular-nums' }}>
                     <thead>
@@ -635,12 +641,14 @@ function MealPillBar({
   onSelect,
   open,
   onOpenChange,
+  multiVenue,
 }: {
   meals: CachedMeal[]
   selectedMealId: number | undefined
   onSelect: (id: number | undefined) => void
   open: boolean
   onOpenChange: (open: boolean) => void
+  multiVenue: boolean
 }) {
   const changeOpen = onOpenChange
 
@@ -676,7 +684,7 @@ function MealPillBar({
         ) : (
           <span className="flex-1 text-left text-base font-bold text-amber-400">⚠ 請選擇餐次 Choose meal</span>
         )}
-        {activeMeal?.location ? <LocationBadge locationId={activeMeal.location} /> : null}
+        {multiVenue && activeMeal?.location ? <LocationBadge locationId={activeMeal.location} /> : null}
         <span className="shrink-0 text-blue-400 text-sm">▾</span>
       </button>
 
