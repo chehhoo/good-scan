@@ -2,6 +2,8 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import QrScanner from '../components/QrScanner'
 import { db, lookupByUid } from '../db/localDb'
 import { syncApi } from '../api/client'
+import { PRACTICE_MODE } from '../practice/practiceMode'
+import { practiceCheckIn } from '../practice/practiceData'
 import { playSuccess, playExceeded, playError } from '../utils/sound'
 
 interface CheckInResult {
@@ -53,7 +55,8 @@ export default function CheckIn({ manualEntryEnabled, isSynced, onCacheMiss, onR
       const name = profile.cnName || `${profile.firstName} ${profile.lastName}`
 
       // Always call API — it's the source of truth for check-in status
-      const res = await syncApi.checkIn(uid)
+      // (practice mode simulates the answer locally)
+      const res = PRACTICE_MODE ? await practiceCheckIn(profile) : await syncApi.checkIn(uid)
       if (!res.data.success) {
         playError()
         setError(res.data.error ?? '報到失敗 Check-in failed')

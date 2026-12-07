@@ -1,5 +1,6 @@
 import axios from 'axios'
 import type { CachedProfile, CachedMeal, CachedRegisterMeal } from '../db/localDb'
+import { PRACTICE_MODE } from '../practice/practiceMode'
 
 // In dev: VITE_GOOD_API_URL is undefined → relative '/api' (Vite proxy handles it).
 // In prod (CloudFront): VITE_GOOD_API_URL=https://api.goodvessel.org → absolute URL.
@@ -8,6 +9,8 @@ const api = axios.create({ baseURL: `${BASE}/api` })
 
 // Attach JWT if present (set after volunteer login)
 api.interceptors.request.use((config) => {
+  // Backstop: no request leaves the phone in practice mode
+  if (PRACTICE_MODE) throw new Error('Server calls are disabled in practice mode')
   const token = localStorage.getItem('token')
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config

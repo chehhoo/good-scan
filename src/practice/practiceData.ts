@@ -47,7 +47,7 @@ export const PRACTICE_REGISTER_MEALS = [
   { id: 305, householdId: 104, mealId: 202, registerId: 104, qty: 4 },
 ]
 
-/** Seed IndexedDB with practice data, wiping any real cached data first. */
+/** Fill the practice database with the fixtures, clearing the last session. */
 export async function seedPracticeDb() {
   const { db } = await import('../db/localDb')
   await db.transaction('rw', db.profiles, db.meals, db.registerMeals, db.scanQueue, async () => {
@@ -61,8 +61,22 @@ export async function seedPracticeDb() {
   })
 }
 
-/** Clear only the scan queue (for the auto-reset timer). */
+/** Clear pickups and check-ins (Reset button and auto-reset timer). */
 export async function resetPracticeScans() {
   const { db } = await import('../db/localDb')
   await db.scanQueue.clear()
+  await db.profiles.toCollection().modify((p) => { delete p.checkinTime })
+}
+
+/** Stand-in for syncApi.checkIn: same response shape, answered from the practice database. */
+export async function practiceCheckIn(profile: { cnName: string; checkinTime?: string | null }) {
+  return {
+    data: {
+      success: true,
+      error: undefined as string | undefined,
+      name: profile.cnName,
+      checkinTime: profile.checkinTime ?? new Date().toISOString(),
+      alreadyCheckedIn: !!profile.checkinTime,
+    },
+  }
 }

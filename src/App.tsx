@@ -9,8 +9,8 @@ import UpdatePrompt from './components/UpdatePrompt'
 import { db, markSynced, markRefused, getPendingScans, getPendingCount, removeVoidedScans, replaceServerScans } from './db/localDb'
 import { syncApi, eventApi, type ActiveEvent } from './api/client'
 import { seedPracticeDb, resetPracticeScans } from './practice/practiceData'
+import { PRACTICE_MODE } from './practice/practiceMode'
 
-const PRACTICE_MODE = new URLSearchParams(window.location.search).get('practice') === '1'
 const PRACTICE_RESET_MS = 30 * 60 * 1000 // auto-clear scans every 30 min
 
 type Tab = 'meal' | 'checkin' | 'info' | 'history'
@@ -95,6 +95,7 @@ export default function App() {
 
   // Ping the server to confirm actual reachability (not just navigator.onLine)
   async function checkReachability() {
+    if (PRACTICE_MODE) return
     try {
       await eventApi.getActive()
       setOnline(true)
@@ -162,6 +163,8 @@ export default function App() {
   // One cache refresh at a time — concurrent callers share it, so a cache-miss retry
   // really waits for fresh data instead of returning while another refresh runs.
   function warmUpCache(): Promise<void> {
+    // A real sync would replace the practice people with real attendees
+    if (PRACTICE_MODE) return Promise.resolve()
     if (!warmUpInFlight.current) {
       warmUpInFlight.current = doWarmUpCache().finally(() => { warmUpInFlight.current = null })
     }
