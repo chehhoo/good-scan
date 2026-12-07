@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react'
-import { db, type ScanQueueItem, type CachedProfile, type CachedMeal } from '../db/localDb'
+import { db, dismissRefusedScan, type ScanQueueItem, type CachedProfile, type CachedMeal } from '../db/localDb'
 import { prettyTime } from '../utils/time'
+
+function formatRefusedReason(reason: string): string {
+  if (reason.includes('Quota exceeded')) return '已超過此家庭訂餐數量 Over the family\'s order'
+  return reason
+}
 
 interface EnrichedScan {
   scan: ScanQueueItem
@@ -62,8 +67,43 @@ export default function ScanHistory() {
     return true
   })
 
+  const refusedItems = items.filter((i) => !!i.scan.refused)
+
   return (
     <div className="p-4 flex flex-col gap-4">
+      {/* Not Accepted alert — shown when server permanently refused scans */}
+      {refusedItems.length > 0 && (
+        <div className="bg-red-950 border border-red-700 rounded-xl p-3 flex flex-col gap-2">
+          <div>
+            <p className="font-bold text-red-400 text-sm">⚠ {refusedItems.length} 筆未被接受 Not Accepted</p>
+            <p className="text-xs text-red-300 mt-0.5">以下掃描已被伺服器拒絕，不會重新發送。<br />These scans were permanently refused by the server.</p>
+          </div>
+          {refusedItems.map(({ scan, profile, meal }) => {
+            const name = profile ? (profile.cnName || `${profile.firstName} ${profile.lastName}`) : scan.uid
+            const mealLabel = meal ? `${MEAL_TYPE[meal.type] ?? '餐'} ${meal.date}` : `餐 ${scan.mealId}`
+            return (
+              <div key={scan.id} className="flex items-center justify-between bg-red-900/40 rounded-lg px-3 py-2">
+                <div className="text-sm min-w-0 mr-2">
+                  <p className="font-semibold truncate">{name}</p>
+                  <p className="text-xs text-red-300">{mealLabel}</p>
+                  <p className="text-xs text-red-400">{formatRefusedReason(scan.refused ?? '')}</p>
+                  <p className="text-xs text-red-500">{new Date(scan.scannedAt).toLocaleString()}</p>
+                </div>
+                <button
+                  onClick={async () => {
+                    if (scan.id != null) await dismissRefusedScan(scan.id)
+                    await load()
+                  }}
+                  className="shrink-0 text-xs bg-red-800 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg"
+                >
+                  清除 Dismiss
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
         <p className="text-sm font-semibold text-blue-300">掃描記錄 Scan History</p>
         <div className="flex gap-2">

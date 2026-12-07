@@ -6,7 +6,7 @@ import ScanHistory from './pages/ScanHistory'
 import LoginPage from './pages/LoginPage'
 import StatusDot from './components/StatusDot'
 import UpdatePrompt from './components/UpdatePrompt'
-import { db, markSynced, markRefused, getPendingScans, getPendingCount, getRefusedScans, dismissRefusedScan, removeVoidedScans, replaceServerScans, type ScanQueueItem } from './db/localDb'
+import { db, markSynced, markRefused, getPendingScans, getPendingCount, removeVoidedScans, replaceServerScans } from './db/localDb'
 import { syncApi, eventApi, type ActiveEvent } from './api/client'
 import { seedPracticeDb, resetPracticeScans } from './practice/practiceData'
 
@@ -26,8 +26,6 @@ export default function App() {
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null)
   const [activeEvent, setActiveEvent] = useState<ActiveEvent | null>(null)
   const [infoRefreshKey, setInfoRefreshKey] = useState(0)
-  const [refusedScans, setRefusedScans] = useState<ScanQueueItem[]>([])
-  const [showRefused, setShowRefused] = useState(false)
   const [isScanning, setIsScanning] = useState(false)
   const syncIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const cacheIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -90,12 +88,9 @@ export default function App() {
     }
   }
 
-  // Update pending count and refused list
   const refreshPendingCount = async () => {
     const count = await getPendingCount()
     setPendingCount(count)
-    const refused = await getRefusedScans()
-    setRefusedScans(refused)
   }
 
   // Ping the server to confirm actual reachability (not just navigator.onLine)
@@ -306,49 +301,9 @@ export default function App() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {refusedScans.length > 0 && (
-            <button
-              onClick={() => setShowRefused(true)}
-              className="text-xs font-semibold bg-red-700 text-white px-2 py-1 rounded-lg"
-            >
-              {refusedScans.length} 筆未被接受
-            </button>
-          )}
           <StatusDot online={online} pendingCount={pendingCount} lastSyncAt={lastSyncAt} onSync={warmUpCache} />
         </div>
       </header>
-
-      {/* Refused scans modal */}
-      {showRefused && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-end justify-center" onClick={() => setShowRefused(false)}>
-          <div className="w-full max-w-lg bg-blue-950 border border-red-700 rounded-t-2xl p-4 max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <h2 className="text-lg font-bold text-red-400 mb-1">未被接受的掃描 Not Accepted</h2>
-            <p className="text-xs text-blue-300 mb-3">以下掃描記錄已被伺服器拒絕，不會重新發送。<br />The following scans were permanently refused by the server.</p>
-            <div className="flex flex-col gap-2">
-              {refusedScans.map((s) => (
-                <div key={s.id} className="flex items-center justify-between bg-blue-900 rounded-xl px-3 py-2">
-                  <div className="text-sm">
-                    <div className="font-semibold">{s.uid} · 餐 {s.mealId}</div>
-                    <div className="text-xs text-blue-300">{formatRefusedReason(s.refused ?? '')}</div>
-                    <div className="text-xs text-blue-400">{new Date(s.scannedAt).toLocaleString()}</div>
-                  </div>
-                  <button
-                    onClick={async () => {
-                      if (s.id != null) await dismissRefusedScan(s.id)
-                      await refreshPendingCount()
-                      if (refusedScans.length <= 1) setShowRefused(false)
-                    }}
-                    className="ml-3 text-xs bg-red-800 hover:bg-red-700 text-white px-3 py-1 rounded-lg shrink-0"
-                  >
-                    清除 Dismiss
-                  </button>
-                </div>
-              ))}
-            </div>
-            <button onClick={() => setShowRefused(false)} className="mt-4 w-full py-2 text-sm text-blue-300 border border-blue-700 rounded-xl">關閉 Close</button>
-          </div>
-        </div>
-      )}
 
       {/* Storage quota warning */}
       {storageWarning && (
