@@ -98,16 +98,24 @@ test.describe('Offline operation', () => {
     await page.route('**/api/meal/scan', (r) => r.fulfill({ status: 503, body: 'unavailable' }))
     await gotoAndSync(page)
 
-    // Scan offline
+    // Scan offline then confirm so the flush picks it up
     await context.setOffline(true)
     await page.locator('input[placeholder="手動輸入 Person ID"]').fill('U001')
     await page.locator('button:has-text("查詢 Go")').click()
     await expect(page.getByText('成功！請拿飯盒')).toBeVisible()
+    await page.locator('button:has-text("掃描下一位")').click()
 
     // Come back online — flush fires, row should be refused
     await context.setOffline(false)
-    // Refused badge appears in header
-    await expect(page.getByText('1 筆未被接受')).toBeVisible({ timeout: 20_000 })
+    // Refused banner appears in Records tab
+    await page.getByText('📜 記錄').click()
+    await expect.poll(
+      async () => {
+        await page.locator('button:has-text("↻ 刷新")').click()
+        return page.getByText('筆未被接受').isVisible()
+      },
+      { timeout: 20_000, intervals: [2000] }
+    ).toBe(true)
     // Pending count should be 0 (refused rows don't count as pending)
     await expect(page.getByText(/離線 \d+ 待同步/)).not.toBeVisible()
   })

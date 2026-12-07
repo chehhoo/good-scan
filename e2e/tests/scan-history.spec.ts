@@ -82,16 +82,24 @@ test.describe('ScanHistory', () => {
     await page.route('**/api/meal/scan', (r) => r.fulfill({ status: 503, body: 'unavailable' }))
     await gotoAndSync(page)
 
-    // Create a refused scan
+    // Create a refused scan — confirm it so the flush picks it up
     await context.setOffline(true)
     await page.locator('input[placeholder="手動輸入 Person ID"]').fill('U001')
     await page.locator('button:has-text("查詢 Go")').click()
     await expect(page.getByText('成功！請拿飯盒')).toBeVisible()
+    await page.locator('button:has-text("掃描下一位")').click()
     await context.setOffline(false)
-    // Wait for the refused badge to confirm server refused it
-    await expect(page.getByText('1 筆未被接受')).toBeVisible({ timeout: 20_000 })
 
+    // Navigate to Records and wait for refused banner (confirms server refused it)
     await page.getByText('📜 記錄').click()
+    await expect.poll(
+      async () => {
+        await page.locator('button:has-text("↻ 刷新")').click()
+        return page.getByText('筆未被接受').isVisible()
+      },
+      { timeout: 20_000, intervals: [2000] }
+    ).toBe(true)
+
     await page.locator('button:has-text("被拒")').click()
     await expect(page.getByText('朱大明')).toBeVisible()
     // Refused reason shown in the row
