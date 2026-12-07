@@ -73,41 +73,34 @@ test.describe('MealScan', () => {
     await expect(page.getByRole('table').getByText('Westin')).toBeVisible()
   })
 
-  test('undo timer ticks down after successful scan', async ({ page }) => {
+  test('undo button appears after successful scan and stays until Scan Next', async ({ page }) => {
     await page.locator('input[placeholder="手動輸入 Person ID"]').fill('U001')
     await page.locator('button:has-text("查詢 Go")').click()
     await expect(page.getByText('成功！請拿飯盒')).toBeVisible()
 
-    // Undo button should appear with countdown starting at 5
+    // Undo button should appear with no countdown
     const undoButton = page.locator('button:has-text("撤銷 Undo")')
     await expect(undoButton).toBeVisible()
-    await expect(undoButton).toContainText('5s')
-
-    // Wait a second and check countdown decreased
-    await page.waitForTimeout(1100)
-    await expect(undoButton).toContainText('4s')
+    await expect(undoButton).not.toContainText('s')
   })
 
-  test('"Scan Next" during undo window cancels timer and commits scan', async ({ page }) => {
+  test('"Scan Next" commits scan and returns to scanner', async ({ page }) => {
     await page.locator('input[placeholder="手動輸入 Person ID"]').fill('U001')
     await page.locator('button:has-text("查詢 Go")').click()
     await expect(page.getByText('成功！請拿飯盒')).toBeVisible()
 
-    // Undo button appears
     const undoButton = page.locator('button:has-text("撤銷 Undo")')
     await expect(undoButton).toBeVisible()
-    await expect(undoButton).toContainText('5s')
 
-    // Immediately press Scan Next before timer expires
     await page.locator('button:has-text("掃描下一位")').click()
 
-    // Result disappears, undo button gone, camera returns
+    // Result disappears, undo button gone, scanner returns
     await expect(page.getByText('成功！請拿飯盒')).not.toBeVisible()
     await expect(undoButton).not.toBeVisible()
     await expect(page.locator('input[placeholder="手動輸入 Person ID"]')).toBeVisible()
   })
 
-  test('undo timer expires naturally and commits scan', async ({ page }) => {
+  test('undo button stays visible indefinitely until tapped', async ({ page }) => {
     await page.locator('input[placeholder="手動輸入 Person ID"]').fill('U001')
     await page.locator('button:has-text("查詢 Go")').click()
     await expect(page.getByText('成功！請拿飯盒')).toBeVisible()
@@ -115,11 +108,13 @@ test.describe('MealScan', () => {
     const undoButton = page.locator('button:has-text("撤銷 Undo")')
     await expect(undoButton).toBeVisible()
 
-    // Wait for undo timer + auto-dismiss (5s undo + 1.5s dismiss + buffer)
-    await page.waitForTimeout(8_000)
+    // Wait several seconds — result and undo button must still be there
+    await page.waitForTimeout(4_000)
+    await expect(undoButton).toBeVisible()
+    await expect(page.getByText('成功！請拿飯盒')).toBeVisible()
 
-    // Undo button gone and panel auto-dismissed — scanner input should be back
-    await expect(undoButton).not.toBeVisible()
+    // Volunteer taps Scan Next to return to scanner
+    await page.locator('button:has-text("掃描下一位 Scan Next")').click()
     await expect(page.locator('input[placeholder="手動輸入 Person ID"]')).toBeVisible()
   })
 
