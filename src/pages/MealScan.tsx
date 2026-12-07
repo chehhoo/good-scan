@@ -74,7 +74,14 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
       }
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      // Component unmounting (in-app tab switch) — commit any pending scan
+      if (undoInfoRef.current) {
+        confirmScan(undoInfoRef.current.localId)
+        undoInfoRef.current = null
+      }
+    }
   }, [])
 
   const handleScan = useCallback(async (uid: string) => {
