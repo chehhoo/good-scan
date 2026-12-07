@@ -115,11 +115,15 @@ test.describe('MealScan', () => {
     const undoButton = page.locator('button:has-text("撤銷 Undo")')
     await expect(undoButton).toBeVisible()
 
-    // Wait for undo timer + auto-dismiss (5s undo + 1.5s dismiss + buffer)
-    await page.waitForTimeout(8_000)
+    // Wait for undo timer to expire (5s undo + buffer)
+    await page.waitForTimeout(7_000)
 
-    // Undo button gone and panel auto-dismissed — scanner input should be back
+    // Undo button gone — result screen stays open (no auto-dismiss)
     await expect(undoButton).not.toBeVisible()
+    await expect(page.getByText('成功！請拿飯盒')).toBeVisible()
+
+    // Volunteer taps Scan Next to return to scanner
+    await page.locator('button:has-text("掃描下一位 Scan Next")').click()
     await expect(page.locator('input[placeholder="手動輸入 Person ID"]')).toBeVisible()
   })
 
