@@ -65,11 +65,29 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
 
   useEffect(() => { onResultChange?.(result !== null) }, [result])
 
+  // Commit any pending scan when the volunteer leaves the page (tab switch, phone sleep, app background)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && undoInfoRef.current) {
+        confirmScan(undoInfoRef.current.localId)
+        undoInfoRef.current = null
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }, [])
+
   const handleScan = useCallback(async (uid: string) => {
     if (loadingRef.current) return
     loadingRef.current = true
     setScanning(false)
     setLoading(true)
+
+    // Commit any pending scan from the previous result before processing the next one
+    if (undoInfoRef.current) {
+      await confirmScan(undoInfoRef.current.localId)
+      undoInfoRef.current = null
+    }
 
     try {
       let local = await lookupByUid(uid)
