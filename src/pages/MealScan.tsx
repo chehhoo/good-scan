@@ -58,29 +58,12 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
   const manualInputRef = useRef<HTMLInputElement>(null)
   const recognitionRef = useRef<SpeechRecognition | null>(null)
   const [listening, setListening] = useState(false)
-  const [undoCountdown, setUndoCountdown] = useState<number | null>(null)
+
   const [mealPlansExpanded, setMealPlansExpanded] = useState(false)
   const undoInfoRef = useRef<{ localId: number; clientScanId: string } | null>(null)
-  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const swipeTouchRef = useRef<{ startX: number; startY: number } | null>(null)
 
   useEffect(() => { onResultChange?.(result !== null) }, [result])
-
-  // Tick the undo countdown down every second; confirm the scan when it expires
-  useEffect(() => {
-    if (undoCountdown === null) return
-    if (undoCountdown <= 0) {
-      const info = undoInfoRef.current
-      if (info) confirmScan(info.localId)
-      setUndoCountdown(null)
-      undoInfoRef.current = null
-      undoTimerRef.current = null
-      return
-    }
-    const t = setTimeout(() => setUndoCountdown((c) => (c !== null && c > 0 ? c - 1 : null)), 1000)
-    undoTimerRef.current = t
-    return () => clearTimeout(t)
-  }, [undoCountdown])
 
   const handleScan = useCallback(async (uid: string) => {
     if (loadingRef.current) return
@@ -172,13 +155,10 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
         mealPlans: buildMealPlans(registerMeals, personMeals, updatedTakenCounts, updatedPickupsByMeal),
       })
 
-      // Queue the scan locally; the background flush sends it after the undo window closes.
-      // Use profile.uid (not the raw scanned uid) so numeric-ID lookups store the
-      // canonical uid — otherwise the next lookupByUid won't find this entry.
-      // setUndoCountdown must be called BEFORE the await so it batches with setResult —
-      // otherwise the auto-dismiss effect fires between the two renders.
+      // Queue the scan locally; the background flush sends it after the volunteer
+      // taps Scan Next. Use profile.uid (not the raw scanned uid) so numeric-ID
+      // lookups store the canonical uid — otherwise the next lookupByUid won't find this entry.
       if (!isExceeded) {
-        setUndoCountdown(5)
         const { id: localQueueId, clientScanId } = await queueScan(profile.uid, mealId)
         undoInfoRef.current = { localId: localQueueId, clientScanId }
       }
@@ -227,39 +207,25 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
   }, [manualUid, handleScan])
 
   const reset = async () => {
-    // Cancel any pending undo timer
-    if (undoTimerRef.current) {
-      clearTimeout(undoTimerRef.current)
-      undoTimerRef.current = null
-    }
-
     // Volunteer moved on without undoing — confirm the scan so the flush picks it up
     if (undoInfoRef.current) {
       await confirmScan(undoInfoRef.current.localId)
       undoInfoRef.current = null
     }
-    
+
     loadingRef.current = false
     setResult(null)
     setScanning(true)
     setManualUid('')
-    setUndoCountdown(null)
     setTimeout(() => manualInputRef.current?.focus(), 100)
   }
 
   const handleUndo = async () => {
-    // Cancel the timer immediately
-    if (undoTimerRef.current) {
-      clearTimeout(undoTimerRef.current)
-      undoTimerRef.current = null
-    }
-
     const info = undoInfoRef.current
     if (info) {
       await deleteScan(info.localId)
       undoInfoRef.current = null
     }
-    setUndoCountdown(null)
     await reset()
   }
 
@@ -512,19 +478,14 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
 
           {/* Fixed action row — always visible at the bottom of screen */}
           <div className="px-4 py-4 flex gap-3 bg-blue-950 border-t border-blue-800 shrink-0">
-            {result.status === 'ok' && undoCountdown !== null && undoCountdown > 0 && (
+            {result.status === 'ok' && (
               <button
                 onClick={handleUndo}
-                className="relative overflow-hidden rounded-xl bg-blue-900 border border-blue-700 py-4 px-4 font-semibold text-blue-200 active:bg-blue-800 transition-colors flex flex-col items-center justify-center gap-1 shrink-0"
+                className="rounded-xl bg-blue-900 border border-blue-700 py-4 px-4 font-semibold text-blue-200 active:bg-blue-800 transition-colors flex flex-col items-center justify-center gap-1 shrink-0"
                 style={{ minWidth: '5.5rem' }}
               >
-                <div
-                  className="absolute bottom-0 left-0 right-0 h-1 bg-blue-500 origin-left"
-                  style={{ transform: `scaleX(${undoCountdown / 10})`, transition: 'transform 0.95s linear' }}
-                />
                 <span className="text-base">↩</span>
                 <span className="text-xs leading-none">撤銷 Undo</span>
-                <span className="text-blue-400 tabular-nums text-xs leading-none">{undoCountdown}s</span>
               </button>
             )}
             <button
