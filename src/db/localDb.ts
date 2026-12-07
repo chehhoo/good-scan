@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie'
+import { PRACTICE_MODE } from '../practice/practiceMode'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -54,7 +55,8 @@ class GoodScanDb extends Dexie {
   scanQueue!: Table<ScanQueueItem>
 
   constructor() {
-    super('good-scan')
+    // Practice gets its own database so it can never wipe or upload real scans
+    super(PRACTICE_MODE ? 'good-scan-practice' : 'good-scan')
     this.version(1).stores({
       profiles:      'id, uid, householdId',
       meals:         'id, uid, date, location',
