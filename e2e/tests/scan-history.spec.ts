@@ -101,9 +101,9 @@ test.describe('ScanHistory', () => {
     ).toBe(true)
 
     await page.locator('button:has-text("被拒")').click()
-    await expect(page.getByText('朱大明')).toBeVisible()
-    // Refused reason shown in the row
-    await expect(page.getByText(/已超過此家庭訂餐數量/)).toBeVisible()
+    // Name and refused reason appear in the scan list (use first() — banner also shows them)
+    await expect(page.getByText('朱大明').first()).toBeVisible()
+    await expect(page.getByText(/已超過此家庭訂餐數量/).first()).toBeVisible()
   })
 
   test('8.6 — refresh button reloads the list', async ({ page }) => {
