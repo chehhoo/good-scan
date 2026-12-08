@@ -37,7 +37,8 @@ export default function App() {
   // familyScanMode: any household member may collect for the whole family (up to household qty).
   // Fetched from good-api event-info; defaults to true for backwards compatibility.
   const [familyScanMode, setFamilyScanMode] = useState<boolean>(
-    localStorage.getItem('familyScanMode') !== '0'
+    // Practice always allows family pickup, whatever the last real event used
+    PRACTICE_MODE || localStorage.getItem('familyScanMode') !== '0'
   )
   // Manual entry: toggle by tapping version badge 5× in both dev and prod
   const [manualEntryEnabled, setManualEntryEnabled] = useState<boolean>(
