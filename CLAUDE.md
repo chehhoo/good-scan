@@ -130,7 +130,7 @@ In dev, `VITE_GOOD_API_URL` is undefined → `baseURL` is `'/api'` → Vite prox
 
 Volunteers log in once with an **event access code** (`POST /api/auth/volunteer`). The response JWT is stored in `localStorage` and attached to every Axios request via an interceptor. A 401 from any sync call clears the token and forces re-login. No per-attendee login — one shared volunteer code per event.
 
-**Manual entry mode:** In dev it is always on. In prod, tap the version badge 5× within 3 seconds to toggle it (shown in yellow when active). Allows typing a Person ID instead of scanning a QR code, plus voice input via the Web Speech API.
+**Manual entry mode:** It is off by default in both dev and prod; tap the version badge 5× within 3 seconds to toggle it (shown in yellow when active). Allows typing a Person ID instead of scanning a QR code, plus voice input via the Web Speech API.
 
 ### Offline-First Data Flow
 
@@ -240,7 +240,7 @@ package.json               key deps: react 18, dexie 4, @zxing/library, vite-plu
 - **Auth:** JWT in `localStorage`. Axios interceptor attaches `Authorization: Bearer` to every request. 401 on any sync call → clear token → show LoginPage.
 - **ResultBanner** is used only in `CheckIn.tsx`. `MealScan.tsx` renders its own inline result UI.
 - **CheckIn** requires network (calls `syncApi.checkIn(uid)` — check-in is not offline-capable).
-- **manualEntryEnabled** prop is passed from App to MealScan and CheckIn; always true in dev, toggled by 5-tap on version badge in prod.
+- **manualEntryEnabled** prop is passed from App to MealScan and CheckIn; off by default, toggled by 5-tap on the version badge.
 
 ### good-api Endpoints Used (all under `/api`)
 

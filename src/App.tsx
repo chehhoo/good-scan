@@ -74,7 +74,6 @@ export default function App() {
   }, [])
 
   const handleVersionTap = () => {
-    if (import.meta.env.DEV) return
     versionTapCount.current += 1
     if (versionTapTimer.current) clearTimeout(versionTapTimer.current)
     versionTapTimer.current = setTimeout(() => { versionTapCount.current = 0 }, 3000)
@@ -285,7 +284,7 @@ export default function App() {
               Good Vessel · 好器皿
               {' '}
               <span
-                className={`select-none text-[10px] font-bold px-1.5 py-0.5 rounded-md ${manualEntryEnabled && !import.meta.env.DEV ? 'bg-yellow-500/20 text-yellow-300' : 'bg-blue-700 text-blue-200'}`}
+                className={`select-none text-[10px] font-bold px-1.5 py-0.5 rounded-md ${manualEntryEnabled ? 'bg-yellow-500/20 text-yellow-300' : 'bg-blue-700 text-blue-200'}`}
                 onClick={handleVersionTap}
               >v{__APP_VERSION__}</span>
               <button
