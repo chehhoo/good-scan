@@ -57,23 +57,23 @@ docker compose up -d
 
 ## Release Process
 
-Releases are triggered by pushing a `v*` tag. The CI workflow builds and deploys to S3 + CloudFront automatically.
+Releases are managed by [release-please](https://github.com/googleapis/release-please). Do not run `npm version` or push tags by hand.
 
-**To cut a release** (after all PRs are merged into main):
+1. Merge feature and fix PRs into main as usual.
+2. After tests pass on main, release-please opens or updates one **release PR** (`chore(main): release X.Y.Z`) with the version bump and `CHANGELOG.md`.
+3. **To release, merge that PR.** The run on main builds, tests, tags `vX.Y.Z`, creates the GitHub Release and deploys to S3 + CloudFront.
 
-```powershell
-git checkout main
-git pull
-npm version patch   # or minor (new features) or major (breaking changes)
-git push && git push --tags
-```
+CI on the release PR itself waits for manual approval (GitHub does this for bot-opened PRs). Approving is optional: nothing deploys unless tests pass on main after the merge.
 
-`npm version` bumps `package.json`, commits `vX.Y.Z`, and creates the tag in one step. The pushed tag triggers CI deploy.
+**The version comes from PR titles** (squash-merge commit subjects):
+- `fix:` — patch
+- `feat:` — minor
+- `feat!:` or a `BREAKING CHANGE:` footer — major (auth overhaul, schema migration requiring cache clear)
+- `chore:`, `ci:`, `docs:` — no release on their own
 
-**Bump rules:**
-- `patch` — bug fixes, docs, chores
-- `minor` — new features (new tab, new scan type, new sync endpoint)
-- `major` — breaking changes (auth overhaul, schema migration requiring cache clear)
+Requires the repository setting **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.
+
+**If the deploy job fails**, use "Re-run failed jobs" on that run. Pushing a `v*` tag by hand still builds and deploys, as a fallback only.
 
 **Version is displayed** in the app header via `__APP_VERSION__` injected at build time from `package.json`.
 
