@@ -6,6 +6,8 @@ interface Props {
   active: boolean
 }
 
+const CONFIRM_MS = 400 // same code must be seen continuously before firing
+
 export default function QrScanner({ onScan, active }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const readerRef = useRef<BrowserMultiFormatReader | null>(null)
@@ -27,19 +29,38 @@ export default function QrScanner({ onScan, active }: Props) {
     const reader = new BrowserMultiFormatReader()
     readerRef.current = reader
 
+    let pendingText: string | null = null
+    let confirmTimer: ReturnType<typeof setTimeout> | null = null
+
     reader.decodeFromVideoDevice(null, videoRef.current!, (result, err) => {
       if (!isCurrent) return
       if (result) {
-        isCurrent = false   // fire exactly once per mount cycle
-        reader.reset()      // stop the loop immediately; parent will unmount us
-        onScanRef.current(result.getText())
-      } else if (err && !(err instanceof NotFoundException) && !(err instanceof ChecksumException) && !(err instanceof FormatException)) {
-        setError('Camera error: ' + err.message)
+        const text = result.getText()
+        if (text !== pendingText) {
+          // Different code — reset the confirmation window
+          if (confirmTimer) { clearTimeout(confirmTimer); confirmTimer = null }
+          pendingText = text
+          confirmTimer = setTimeout(() => {
+            if (!isCurrent) return
+            isCurrent = false
+            reader.reset()
+            onScanRef.current(text)
+          }, CONFIRM_MS)
+        }
+        // Same code still in view — timer is already running, do nothing
+      } else {
+        // No code in view — cancel any pending confirmation
+        if (confirmTimer) { clearTimeout(confirmTimer); confirmTimer = null }
+        pendingText = null
+        if (err && !(err instanceof NotFoundException) && !(err instanceof ChecksumException) && !(err instanceof FormatException)) {
+          setError('Camera error: ' + err.message)
+        }
       }
     }).catch((e) => setError('Camera access denied: ' + e.message))
 
     return () => {
       isCurrent = false
+      if (confirmTimer) clearTimeout(confirmTimer)
       reader.reset()
     }
   }, [active])
