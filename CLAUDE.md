@@ -57,23 +57,23 @@ docker compose up -d
 
 ## Release Process
 
-Releases are triggered by pushing a `v*` tag. The CI workflow builds and deploys to S3 + CloudFront automatically.
+Releases are managed by [release-please](https://github.com/googleapis/release-please). Do not run `npm version` or push tags by hand.
 
-**To cut a release** (after all PRs are merged into main):
+1. Merge feature and fix PRs into main as usual.
+2. After tests pass on main, release-please opens or updates one **release PR** (`chore(main): release X.Y.Z`) with the version bump and `CHANGELOG.md`.
+3. **To release, merge that PR.** The run on main builds, tests, tags `vX.Y.Z`, creates the GitHub Release and deploys to S3 + CloudFront.
 
-```powershell
-git checkout main
-git pull
-npm version patch   # or minor (new features) or major (breaking changes)
-git push && git push --tags
-```
+CI on the release PR itself waits for manual approval (GitHub does this for bot-opened PRs). Approving is optional: nothing deploys unless tests pass on main after the merge.
 
-`npm version` bumps `package.json`, commits `vX.Y.Z`, and creates the tag in one step. The pushed tag triggers CI deploy.
+**The version comes from PR titles** (squash-merge commit subjects):
+- `fix:` — patch
+- `feat:` — minor
+- `feat!:` or a `BREAKING CHANGE:` footer — major (auth overhaul, schema migration requiring cache clear)
+- `chore:`, `ci:`, `docs:` — no release on their own
 
-**Bump rules:**
-- `patch` — bug fixes, docs, chores
-- `minor` — new features (new tab, new scan type, new sync endpoint)
-- `major` — breaking changes (auth overhaul, schema migration requiring cache clear)
+Requires the repository setting **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.
+
+**If the deploy job fails**, use "Re-run failed jobs" on that run. Pushing a `v*` tag by hand still builds and deploys, as a fallback only.
 
 **Version is displayed** in the app header via `__APP_VERSION__` injected at build time from `package.json`.
 
@@ -130,7 +130,7 @@ In dev, `VITE_GOOD_API_URL` is undefined → `baseURL` is `'/api'` → Vite prox
 
 Volunteers log in once with an **event access code** (`POST /api/auth/volunteer`). The response JWT is stored in `localStorage` and attached to every Axios request via an interceptor. A 401 from any sync call clears the token and forces re-login. No per-attendee login — one shared volunteer code per event.
 
-**Manual entry mode:** In dev it is always on. In prod, tap the version badge 5× within 3 seconds to toggle it (shown in yellow when active). Allows typing a Person ID instead of scanning a QR code, plus voice input via the Web Speech API.
+**Manual entry mode:** It is off by default in both dev and prod; tap the version badge 5× within 3 seconds to toggle it (shown in yellow when active). Allows typing a Person ID instead of scanning a QR code, plus voice input via the Web Speech API.
 
 ### Offline-First Data Flow
 
@@ -240,7 +240,7 @@ package.json               key deps: react 18, dexie 4, @zxing/library, vite-plu
 - **Auth:** JWT in `localStorage`. Axios interceptor attaches `Authorization: Bearer` to every request. 401 on any sync call → clear token → show LoginPage.
 - **ResultBanner** is used only in `CheckIn.tsx`. `MealScan.tsx` renders its own inline result UI.
 - **CheckIn** requires network (calls `syncApi.checkIn(uid)` — check-in is not offline-capable).
-- **manualEntryEnabled** prop is passed from App to MealScan and CheckIn; always true in dev, toggled by 5-tap on version badge in prod.
+- **manualEntryEnabled** prop is passed from App to MealScan and CheckIn; off by default, toggled by 5-tap on the version badge.
 
 ### good-api Endpoints Used (all under `/api`)
 
