@@ -6,7 +6,7 @@ interface Props {
   active: boolean
 }
 
-const CONFIRM_MS = 400 // same code must be seen continuously before firing
+const CONFIRM_MS = 1000 // same code must be seen continuously before firing
 
 export default function QrScanner({ onScan, active }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
