@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import QrScanner from '../components/QrScanner'
 import { db, lookupByUid, queueScan, deleteScan, confirmScan, hasMultipleVenues, type CachedMeal, type CachedRegisterMeal } from '../db/localDb'
+import { isMealInWindow, detectCurrentMeal } from '../utils/mealWindow'
 import { playSuccess, playExceeded, playError, vibrateSuccess, vibrateExceeded, vibrateError } from '../utils/sound'
 import { prettyTime } from '../utils/time'
 
@@ -29,6 +30,7 @@ interface ScanResult {
   status: 'ok' | 'exceeded' | 'error'
   errorMessage?: string
   collectingForHousehold?: boolean  // true when same UID picks up a 2nd+ box for household
+  outOfWindow?: boolean             // true when volunteer manually selected a meal outside its time window
   trackers: PickupRecord[]
   mealPlans: MealPlanRow[]
 }
@@ -132,6 +134,7 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
 
       const meal = meals.find((m) => m.id === mealId)
       const mealLabel = meal ? mealTypeLabel(meal.type) : ''
+      const outOfWindow = activeMealOutOfWindow
       const rm = registerMeals.find((r) => r.mealId === mealId)
       const ordered = rm?.qty ?? 0
       const taken = takenCounts[mealId] ?? 0
@@ -176,6 +179,7 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
         mealRemaining: Math.max(0, ordered - newTaken),
         status: isExceeded ? 'exceeded' : 'ok',
         collectingForHousehold,
+        outOfWindow,
         trackers,
         mealPlans: buildMealPlans(registerMeals, personMeals, updatedTakenCounts, updatedPickupsByMeal),
       })
@@ -263,6 +267,8 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
     return meals.find((m) => m.id === id)
   }, [meals, selectedMealId])
 
+  const activeMealOutOfWindow = selectedMealId !== undefined && activeMeal !== undefined && !isMealInWindow(activeMeal)
+
   // When in scan mode and no meal is auto-detected or manually selected,
   // open the picker so the volunteer must choose one explicitly.
   useEffect(() => {
@@ -304,6 +310,13 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
       {scanning && !loading && (
         <div className="flex-1 flex flex-col">
           <QrScanner onScan={handleScan} active={scanning && !pickerOpen} />
+
+          {activeMealOutOfWindow && (
+            <div className="flex items-center gap-2 px-4 py-2 bg-yellow-900 border-b border-yellow-700 text-yellow-200 text-sm">
+              <span>⚠</span>
+              <span>手動選擇餐次，不在供餐時間內 Meal selected outside its time window</span>
+            </div>
+          )}
 
           {manualEntryEnabled && (
             <div className="p-3 border-t border-blue-800 flex gap-2">
@@ -371,6 +384,14 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
               <span className="text-xs opacity-60 tracking-widest font-semibold">{statusConfig.en}</span>
             </div>
           </div>
+
+          {/* Out-of-window warning */}
+          {result.outOfWindow && (
+            <div className="flex items-center gap-2 px-4 py-2 bg-yellow-900 border-b border-yellow-700 text-yellow-200 text-sm">
+              <span>⚠</span>
+              <span>手動選擇餐次，不在供餐時間內 Meal selected outside its time window</span>
+            </div>
+          )}
 
           {/* Name + meal context */}
           <div className="px-4 py-3 border-b border-blue-800 flex items-baseline gap-3 flex-wrap">
@@ -557,45 +578,6 @@ function formatDate(iso: string): string {
   return new Date(iso + 'T00:00:00').toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'short' })
 }
 
-/**
- * Auto-detects the current meal from the full meals cache.
- * - 30 min early grace before startTime (volunteers set up early)
- * - 60 min late grace after endTime (stragglers)
- * - If no meal is active right now, returns the next upcoming meal
- */
-function detectCurrentMeal(meals: CachedMeal[]): number | undefined {
-  const now = new Date()
-  const todayStr = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ].join('-')
-  const nowMin = now.getHours() * 60 + now.getMinutes()
-
-  const todayMeals = meals
-    .filter((m) => m.date === todayStr)
-    .sort((a, b) => a.type - b.type)
-
-  const EARLY_GRACE = 30  // minutes before startTime
-  const LATE_GRACE  = 60  // minutes after endTime
-
-  // Active window: startTime - 30min  →  endTime + 60min
-  const active = todayMeals.find((m) => {
-    const [sh, sm] = m.startTime.split(':').map(Number)
-    const [eh, em] = m.endTime.split(':').map(Number)
-    const start = sh * 60 + sm - EARLY_GRACE
-    const end   = eh * 60 + em + LATE_GRACE
-    return nowMin >= start && nowMin <= end
-  })
-  if (active) return active.id
-
-  // No active meal — return next upcoming
-  const upcoming = todayMeals.find((m) => {
-    const [sh, sm] = m.startTime.split(':').map(Number)
-    return sh * 60 + sm - EARLY_GRACE > nowMin
-  })
-  return upcoming?.id
-}
 
 function mealTypeShort(type: number) {
   return type === 1 ? '早餐' : type === 2 ? '午餐' : '晚餐'
