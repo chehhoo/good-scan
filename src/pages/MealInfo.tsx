@@ -91,29 +91,16 @@ export default function MealInfo({ refreshKey, onSync }: Props) {
   }, [refreshKey])
 
   return (
-    <div className="p-4 flex flex-col gap-4">
-      {/* Header row */}
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-semibold text-blue-300">活動餐食統計 Event Meal Stats</p>
-        <button
-          onClick={handleSync}
-          disabled={syncing || statsLoading}
-          className="bg-blue-700 hover:bg-blue-600 active:bg-blue-800 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 flex items-center gap-1"
-        >
-          {syncing ? '同步中…' : '↻ 同步 Sync'}
-        </button>
-      </div>
-
-      {lastRefresh && (
-        <div className="-mt-2 flex items-center justify-between">
-          <p className="text-xs text-blue-500">本機統計 · This device only</p>
-          <p className="text-xs text-blue-400">更新於 {lastRefresh.toLocaleTimeString('zh-TW')}</p>
+    <div className="p-4 flex flex-col gap-6">
+      {/* Section 1 — one person's meals: its own boxed panel */}
+      <section
+        data-testid="lookup-section"
+        className="bg-blue-950/60 border border-blue-700 rounded-2xl p-4 flex flex-col gap-3"
+      >
+        <div>
+          <h2 className="text-sm font-semibold text-white">🔍 查詢會員 Person Lookup</h2>
+          <p className="text-xs text-blue-400 mt-0.5">查一個人的餐食及領取 · One person's meals and pickups</p>
         </div>
-      )}
-
-      {/* Person lookup */}
-      <div className="flex flex-col gap-2">
-        <p className="text-sm font-semibold text-blue-300">查詢會員 Person Lookup</p>
         <div className="flex gap-2">
           <input
             type="text"
@@ -181,89 +168,108 @@ export default function MealInfo({ refreshKey, onSync }: Props) {
             </div>
           )
         })()}
-      </div>
+      </section>
 
-      {statsLoading ? (
-        <div className="flex items-center justify-center h-32 text-blue-300 animate-pulse text-sm">
-          載入中 Loading…
+      {/* Section 2 — every meal of the event: header, sync and the list belong together */}
+      <section data-testid="stats-section" className="flex flex-col gap-3 border-t border-blue-700 pt-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-white">📊 活動餐食統計 Event Meal Stats</h2>
+            <p className="text-xs text-blue-400 mt-0.5">
+              本機統計 · This device only
+              {lastRefresh && <> · 更新於 {lastRefresh.toLocaleTimeString('zh-TW')}</>}
+            </p>
+          </div>
+          <button
+            onClick={handleSync}
+            disabled={syncing || statsLoading}
+            className="shrink-0 bg-blue-700 hover:bg-blue-600 active:bg-blue-800 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 flex items-center gap-1"
+          >
+            {syncing ? '同步中…' : '↻ 同步 Sync'}
+          </button>
         </div>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {mealStats.length === 0 && (
-            <p className="text-center text-blue-400 text-sm py-6">暫無餐食 No meals found</p>
-          )}
-          {groupStatsByDate(mealStats).map(({ date, stats }) => (
-            <div key={date}>
-              <p className="text-xs font-semibold text-blue-400 uppercase tracking-widest mb-2">
-                {formatDate(date)}
-              </p>
-              <div className="flex flex-col gap-2">
-                {stats.map(({ meal, ordered, taken }) => {
-                  const remaining = ordered - taken
-                  const pct = ordered > 0 ? Math.min(100, Math.round((taken / ordered) * 100)) : 0
-                  const isFull = remaining <= 0
-                  const venue = VENUE_LABELS[meal.location]
-                  return (
-                    <div key={meal.id} className="bg-blue-900 rounded-xl p-4">
-                      <div className="flex justify-between items-start mb-2">
-                        <div>
-                          <p className="font-semibold">{mealTypeLabel(meal.type)}</p>
-                          <p className="text-xs text-blue-400 mt-0.5">
-                            {meal.startTime?.slice(0, 5)}–{meal.endTime?.slice(0, 5)}
-                          </p>
-                          {multiVenue && venue && (
+
+        {statsLoading ? (
+          <div className="flex items-center justify-center h-32 text-blue-300 animate-pulse text-sm">
+            載入中 Loading…
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {mealStats.length === 0 && (
+              <p className="text-center text-blue-400 text-sm py-6">暫無餐食 No meals found</p>
+            )}
+            {groupStatsByDate(mealStats).map(({ date, stats }) => (
+              <div key={date}>
+                <p className="text-xs font-semibold text-blue-400 uppercase tracking-widest mb-2">
+                  {formatDate(date)}
+                </p>
+                <div className="flex flex-col gap-2">
+                  {stats.map(({ meal, ordered, taken }) => {
+                    const remaining = ordered - taken
+                    const pct = ordered > 0 ? Math.min(100, Math.round((taken / ordered) * 100)) : 0
+                    const isFull = remaining <= 0
+                    const venue = VENUE_LABELS[meal.location]
+                    return (
+                      <div key={meal.id} className="bg-blue-900 rounded-xl p-4">
+                        <div className="flex justify-between items-start mb-2">
+                          <div>
+                            <p className="font-semibold">{mealTypeLabel(meal.type)}</p>
+                            <p className="text-xs text-blue-400 mt-0.5">
+                              {meal.startTime?.slice(0, 5)}–{meal.endTime?.slice(0, 5)}
+                            </p>
+                            {multiVenue && venue && (
+                              <span
+                                className="inline-block text-xs font-medium mt-1 px-2 py-0.5 rounded"
+                                style={{ background: venue.bg, color: venue.text }}
+                              >
+                                {venue.label}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-right shrink-0 ml-4">
+                            <p className="text-xl font-bold">
+                              <span className={isFull ? 'text-yellow-400' : 'text-green-400'}>{taken}</span>
+                              <span className="text-blue-500 text-sm"> / {ordered}</span>
+                            </p>
+                            <p className="text-xs text-blue-400">已取 / 訂了</p>
+                          </div>
+                        </div>
+
+                        {/* Remaining + progress */}
+                        <div className="flex items-center justify-between mb-1.5">
+                          <div className="flex items-center gap-2">
                             <span
-                              className="inline-block text-xs font-medium mt-1 px-2 py-0.5 rounded"
-                              style={{ background: venue.bg, color: venue.text }}
+                              className={`text-xs px-2 py-0.5 rounded-full border ${
+                                isFull
+                                  ? 'bg-yellow-900/40 text-yellow-400 border-yellow-700'
+                                  : 'bg-blue-950 text-blue-300 border-blue-700'
+                              }`}
                             >
-                              {venue.label}
+                              剩餘 {remaining} 盒
                             </span>
-                          )}
+                            {isFull && (
+                              <span className="text-xs font-semibold text-yellow-400 bg-yellow-900/40 px-1.5 py-0.5 rounded">
+                                滿 FULL
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs text-blue-500">{pct}%</span>
                         </div>
-                        <div className="text-right shrink-0 ml-4">
-                          <p className="text-xl font-bold">
-                            <span className={isFull ? 'text-yellow-400' : 'text-green-400'}>{taken}</span>
-                            <span className="text-blue-500 text-sm"> / {ordered}</span>
-                          </p>
-                          <p className="text-xs text-blue-400">已取 / 訂了</p>
+                        <div className="w-full bg-blue-800 rounded-full h-1.5">
+                          <div
+                            className={`h-1.5 rounded-full transition-all ${isFull ? 'bg-yellow-500' : 'bg-green-500'}`}
+                            style={{ width: `${pct}%` }}
+                          />
                         </div>
                       </div>
-
-                      {/* Remaining + progress */}
-                      <div className="flex items-center justify-between mb-1.5">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`text-xs px-2 py-0.5 rounded-full border ${
-                              isFull
-                                ? 'bg-yellow-900/40 text-yellow-400 border-yellow-700'
-                                : 'bg-blue-950 text-blue-300 border-blue-700'
-                            }`}
-                          >
-                            剩餘 {remaining} 盒
-                          </span>
-                          {isFull && (
-                            <span className="text-xs font-semibold text-yellow-400 bg-yellow-900/40 px-1.5 py-0.5 rounded">
-                              滿 FULL
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-xs text-blue-500">{pct}%</span>
-                      </div>
-                      <div className="w-full bg-blue-800 rounded-full h-1.5">
-                        <div
-                          className={`h-1.5 rounded-full transition-all ${isFull ? 'bg-yellow-500' : 'bg-green-500'}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  )
-                })}
+                    )
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
-
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   )
 }
