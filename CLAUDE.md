@@ -221,7 +221,8 @@ src/
 │   ├── LoginPage.tsx      Volunteer access-code login; sets JWT in localStorage
 │   ├── MealScan.tsx       Tab 1: QR scan → meal pickup result (offline-first)
 │   ├── CheckIn.tsx        Tab 2: QR scan → conference check-in (requires network)
-│   └── MealInfo.tsx       Tab 3: Venue pickup counts (requires network)
+│   ├── MealInfo.tsx       Tab 3 (📋 統計 Stats): person lookup + event meal stats (IndexedDB only)
+│   └── ScanHistory.tsx    Tab 4 (📜 記錄 History): this device's scans, refused scans to dismiss
 ├── App.tsx                Login gate → header + tab bar + warmUpCache + flush/re-sync intervals
 └── main.tsx
 index.html
@@ -240,6 +241,7 @@ package.json               key deps: react 18, dexie 4, @zxing/library, vite-plu
 - **Auth:** JWT in `localStorage`. Axios interceptor attaches `Authorization: Bearer` to every request. 401 on any sync call → clear token → show LoginPage.
 - **ResultBanner** is used only in `CheckIn.tsx`. `MealScan.tsx` renders its own inline result UI.
 - **CheckIn** requires network (calls `syncApi.checkIn(uid)` — check-in is not offline-capable).
+- **Stats tab (`MealInfo.tsx`, v1.20.0)** is two separate sections — keep them apart: (1) **查詢會員 Person Lookup** (`data-testid="lookup-section"`), an outlined panel at the top; a UID or person ID → `lookupByUid()` → that person's meals, taken / ordered; the result stays inside the panel. (2) **活動餐食統計 Event Meal Stats** (`data-testid="stats-section"`), below a divider: title, "本機統計 · This device only · 更新於 …" and **↻ 同步 Sync** directly above the meal list (every meal with orders, by date: taken / ordered, boxes left, %). Both read IndexedDB only — "taken" counts synced scans in the local cache (every station's pickups as of the last sync, from `/scan/sync/scans`, plus this device's since), so it lags the server until the next sync; Sync re-pulls the cache and recounts. E2E: `meal-info.spec.ts` (5.8 checks the separation).
 - **manualEntryEnabled** prop is passed from App to MealScan and CheckIn; off by default, toggled by 5-tap on the version badge.
 
 ### good-api Endpoints Used (all under `/api`)
