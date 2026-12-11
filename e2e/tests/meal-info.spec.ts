@@ -87,4 +87,28 @@ test.describe('MealInfo', () => {
     const dateHeader = page.locator('.text-xs.font-semibold.text-blue-400.uppercase')
     await expect(dateHeader).toHaveCount(1)
   })
+
+  test('5.8 — person lookup and event stats are separate sections', async ({ page }) => {
+    await mockSyncEndpoints(page)
+    await gotoInfoTab(page)
+
+    const lookup = page.getByTestId('lookup-section')
+    const stats = page.getByTestId('stats-section')
+
+    // The lookup panel holds only the lookup
+    await expect(lookup.getByText('查詢會員 Person Lookup')).toBeVisible()
+    await expect(lookup.getByPlaceholder('輸入 UID 或 ID…')).toBeVisible()
+    await expect(lookup.getByText('↻ 同步 Sync')).toHaveCount(0)
+    await expect(lookup.getByText('剩餘 3 盒')).toHaveCount(0)
+
+    // The stats header, sync button and meal list sit together
+    await expect(stats.getByText('活動餐食統計 Event Meal Stats')).toBeVisible()
+    await expect(stats.getByText('↻ 同步 Sync')).toBeVisible()
+    await expect(stats.getByText('剩餘 3 盒')).toBeVisible()
+
+    // Lookup comes first, stats below it
+    const lookupBox = await lookup.boundingBox()
+    const statsBox = await stats.boundingBox()
+    expect(lookupBox!.y + lookupBox!.height).toBeLessThanOrEqual(statsBox!.y)
+  })
 })
