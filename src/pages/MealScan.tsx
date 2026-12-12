@@ -30,7 +30,6 @@ interface ScanResult {
   status: 'ok' | 'exceeded' | 'error'
   errorMessage?: string
   collectingForHousehold?: boolean  // true when same UID picks up a 2nd+ box for household
-  outOfWindow?: boolean             // true when volunteer manually selected a meal outside its time window
   trackers: PickupRecord[]
   mealPlans: MealPlanRow[]
 }
@@ -134,7 +133,6 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
 
       const meal = meals.find((m) => m.id === mealId)
       const mealLabel = meal ? mealTypeLabel(meal.type) : ''
-      const outOfWindow = activeMealOutOfWindow
       const rm = registerMeals.find((r) => r.mealId === mealId)
       const ordered = rm?.qty ?? 0
       const taken = takenCounts[mealId] ?? 0
@@ -179,7 +177,6 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
         mealRemaining: Math.max(0, ordered - newTaken),
         status: isExceeded ? 'exceeded' : 'ok',
         collectingForHousehold,
-        outOfWindow,
         trackers,
         mealPlans: buildMealPlans(registerMeals, personMeals, updatedTakenCounts, updatedPickupsByMeal),
       })
@@ -306,17 +303,24 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
         multiVenue={multiVenue ?? false}
       />
 
+      {/* Out-of-window warning — shown below the meal picker, tied to the selection */}
+      {activeMealOutOfWindow && activeMeal && (() => {
+        const now = new Date()
+        const nowStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+        const start = activeMeal.startTime.slice(0, 5)
+        const end   = activeMeal.endTime.slice(0, 5)
+        const label = mealTypeLabel(activeMeal.type)
+        return (
+          <div className="px-4 py-2 bg-yellow-900 border-b border-yellow-700 text-yellow-200 text-sm">
+            ⚠ 現在 {nowStr}，非{label}時段（{start}–{end}）· 掃描將記錄為{label} · Scan will record as {label}
+          </div>
+        )
+      })()}
+
       {/* Camera scanner */}
       {scanning && !loading && (
         <div className="flex-1 flex flex-col">
           <QrScanner onScan={handleScan} active={scanning && !pickerOpen} />
-
-          {activeMealOutOfWindow && (
-            <div className="flex items-center gap-2 px-4 py-2 bg-yellow-900 border-b border-yellow-700 text-yellow-200 text-sm">
-              <span>⚠</span>
-              <span>手動選擇餐次，不在供餐時間內 Meal selected outside its time window</span>
-            </div>
-          )}
 
           {manualEntryEnabled && (
             <div className="p-3 border-t border-blue-800 flex gap-2">
@@ -385,13 +389,6 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
             </div>
           </div>
 
-          {/* Out-of-window warning */}
-          {result.outOfWindow && (
-            <div className="flex items-center gap-2 px-4 py-2 bg-yellow-900 border-b border-yellow-700 text-yellow-200 text-sm">
-              <span>⚠</span>
-              <span>手動選擇餐次，不在供餐時間內 Meal selected outside its time window</span>
-            </div>
-          )}
 
           {/* Name + meal context */}
           <div className="px-4 py-3 border-b border-blue-800 flex items-baseline gap-3 flex-wrap">
