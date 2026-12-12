@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.1](https://github.com/chehhoo/good-scan/compare/v1.20.0...v1.20.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* improve out-of-window meal warning placement and message ([#111](https://github.com/chehhoo/good-scan/issues/111)) ([5d1d039](https://github.com/chehhoo/good-scan/commit/5d1d03966da05db7efed4cd4498851348a9109ab))
+
 ## [1.20.0](https://github.com/chehhoo/good-scan/compare/v1.19.0...v1.20.0) (2026-12-11)
 
 
