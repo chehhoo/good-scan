@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.1](https://github.com/chehhoo/good-scan/compare/v1.21.0...v1.21.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* wait longer for good-api, keep storage, and confirm Undo ([#117](https://github.com/chehhoo/good-scan/issues/117)) ([750884d](https://github.com/chehhoo/good-scan/commit/750884d9d835fc8a3f57f7ef30194f58586dd473))
+
 ## [1.21.0](https://github.com/chehhoo/good-scan/compare/v1.20.1...v1.21.0) (2026-12-18)
 
 
