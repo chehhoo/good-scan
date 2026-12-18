@@ -1,10 +1,13 @@
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import QrScanner from '../components/QrScanner'
-import { db, lookupByUid, queueScan, deleteScan, confirmScan, hasMultipleVenues, type CachedMeal, type CachedRegisterMeal } from '../db/localDb'
+import { db, lookupByUid, queueScan, undoScan, confirmScan, hasMultipleVenues, type CachedMeal, type CachedRegisterMeal } from '../db/localDb'
+import type { ScanOutcome } from '../api/client'
 import { isMealInWindow, detectCurrentMeal } from '../utils/mealWindow'
 import { playSuccess, playExceeded, playError, vibrateSuccess, vibrateExceeded, vibrateError } from '../utils/sound'
 import { prettyTime } from '../utils/time'
+import { applyLateOutcome, applyOutcome, canSend, flushCancels, noteScan, reasonText, sendScan } from '../sync/scanSync'
+import { useMealRefresh } from '../sync/useMealRefresh'
 
 interface PickupRecord {
   name: string
@@ -29,13 +32,15 @@ interface ScanResult {
   mealRemaining: number
   status: 'ok' | 'exceeded' | 'error'
   errorMessage?: string
+  unconfirmed?: boolean  // good-api didn't answer within a second; this is the phone's own verdict
+  note?: string          // why a pickup was refused
   collectingForHousehold?: boolean  // true when same UID picks up a 2nd+ box for household
   trackers: PickupRecord[]
   mealPlans: MealPlanRow[]
 }
 
-export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced, onScan, onCacheMiss, onResultChange }: {
-  manualEntryEnabled: boolean; familyScanMode: boolean; isSynced: boolean; onScan?: (uid: string) => void
+export default function MealScan({ online, manualEntryEnabled, familyScanMode, isSynced, onScan, onCacheMiss, onResultChange }: {
+  online: boolean; manualEntryEnabled: boolean; familyScanMode: boolean; isSynced: boolean; onScan?: (uid: string) => void
   onCacheMiss?: () => Promise<void>
   onResultChange?: (hasResult: boolean) => void
 }) {
@@ -61,29 +66,20 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
   const [listening, setListening] = useState(false)
 
   const [mealPlansExpanded, setMealPlansExpanded] = useState(false)
-  const undoInfoRef = useRef<{ localId: number; clientScanId: string } | null>(null)
+  const undoInfoRef = useRef<{ uid: string; mealId: number; clientScanId: string } | null>(null)
   const swipeTouchRef = useRef<{ startX: number; startY: number } | null>(null)
 
   useEffect(() => { onResultChange?.(result !== null) }, [result])
 
-  // Commit any pending scan when the volunteer leaves the page (tab switch, phone sleep, app background)
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden' && undoInfoRef.current) {
-        confirmScan(undoInfoRef.current.localId)
-        undoInfoRef.current = null
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-      // Component unmounting (in-app tab switch) — commit any pending scan
-      if (undoInfoRef.current) {
-        confirmScan(undoInfoRef.current.localId)
-        undoInfoRef.current = null
-      }
-    }
-  }, [])
+  // Refusals of pickups already handed out, until the volunteer has seen them
+  const refused = useLiveQuery(
+    async () => Promise.all((await db.scanQueue.filter((s) => !!s.refused && !s.acked).toArray()).map(async (s) => {
+      const p = await db.profiles.where('uid').equals(s.uid).first()
+      return { id: s.id!, reason: s.refused!, name: p ? p.cnName || `${p.firstName} ${p.lastName}` : s.uid }
+    })),
+    [],
+    [] as { id: number; reason: string; name: string }[]
+  )
 
   const handleScan = useCallback(async (uid: string) => {
     if (loadingRef.current) return
@@ -91,11 +87,8 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
     setScanning(false)
     setLoading(true)
 
-    // Commit any pending scan from the previous result before processing the next one
-    if (undoInfoRef.current) {
-      await confirmScan(undoInfoRef.current.localId)
-      undoInfoRef.current = null
-    }
+    undoInfoRef.current = null
+    noteScan()
 
     try {
       let local = await lookupByUid(uid)
@@ -115,8 +108,7 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
         return
       }
 
-      const { profile, registerMeals, meals: personMeals, takenCounts, uidTakenCounts, pickupsByMeal } = local
-      const name = profile.cnName || `${profile.firstName} ${profile.lastName}`
+      const name = local.profile.cnName || `${local.profile.firstName} ${local.profile.lastName}`
       onScan?.(uid)
 
       const mealId = selectedMealId ?? detectCurrentMeal(meals)
@@ -131,63 +123,67 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
         return
       }
 
-      const meal = meals.find((m) => m.id === mealId)
-      const mealLabel = meal ? mealTypeLabel(meal.type) : ''
-      const rm = registerMeals.find((r) => r.mealId === mealId)
-      const ordered = rm?.qty ?? 0
-      const taken = takenCounts[mealId] ?? 0
-      // Family OFF: quota is 1 per UID; Family ON: quota is household total
-      const isExceededCheck = familyScanMode
-        ? taken >= ordered
-        : (uidTakenCounts[mealId] ?? 0) >= 1
-
-      if (ordered === 0) {
-        playError(); vibrateError()
-        setResult({
-          name, uid, mealId, mealLabel, mealOrdered: 0, mealTaken: taken, mealRemaining: 0,
-          status: 'error', errorMessage: '沒有訂餐記錄 No meal order',
-          trackers: [], mealPlans: buildMealPlans(registerMeals, personMeals, takenCounts, pickupsByMeal),
-        })
-        setLoading(false)
-        return
+      // A new order may not have reached this phone yet: refresh once (throttled) before saying there is none
+      if (!local.registerMeals.some((r) => r.mealId === mealId) && onCacheMiss) {
+        await onCacheMiss()
+        local = await lookupByUid(uid) ?? local
       }
 
-      const isExceeded = isExceededCheck
-      const newTaken = isExceeded ? taken : taken + 1
-      const scannedAt = new Date().toISOString()
+      const meal = meals.find((m) => m.id === mealId)
+      const mealLabel = meal ? mealTypeLabel(meal.type) : ''
+      const { profile } = local
 
-      // Household-wide pickup list for this meal, including the scan being queued now.
-      const existingPickups = pickupsByMeal[mealId] ?? []
-      const trackers: PickupRecord[] = isExceeded
-        ? existingPickups.map((p) => ({ name: p.name, scannedAt: p.scannedAt }))
-        : [...existingPickups, { name, scannedAt }].map((p) => ({ name: p.name, scannedAt: p.scannedAt }))
+      // The phone's own verdict, used offline and when good-api is slow
+      const phone = verdict(local, mealId, familyScanMode)
+      const clientScanId = crypto.randomUUID()
+      // Use profile.uid (not the raw scanned uid) so numeric-ID lookups store the canonical uid
+      const row = phone.status === 'ok' ? await queueScan(profile.uid, mealId, clientScanId) : undefined
 
-      const updatedTakenCounts = { ...takenCounts, [mealId]: newTaken }
-      const updatedPickupsByMeal = isExceeded
-        ? pickupsByMeal
-        : { ...pickupsByMeal, [mealId]: [...existingPickups, { uid, name, scannedAt }] }
+      let shown = phone
+      let unconfirmed = false
+      if (canSend()) {
+        const sent = await sendScan(profile.uid, mealId, clientScanId, row?.id)
+        if (sent.inTime) {
+          await applyOutcome(sent.inTime, clientScanId, sent.since)
+          local = await lookupByUid(uid) ?? local
+          shown = fromReply(sent.inTime)
+        } else {
+          unconfirmed = true
+          if (row) {
+            void sent.late.then((reply) => reply && applyLateOutcome(reply, clientScanId, sent.since))
+          } else {
+            // Told "no", so good-api must not record it if the request gets through
+            await undoScan(profile.uid, mealId, clientScanId)
+            void flushCancels()
+          }
+          local = await lookupByUid(uid) ?? local
+        }
+      } else if (row) {
+        await confirmScan(row.id)
+        local = await lookupByUid(uid) ?? local
+      }
+      if (shown.status === 'ok') undoInfoRef.current = { uid: profile.uid, mealId, clientScanId }
 
-      // Show result immediately — don't block on the IndexedDB write or network.
-      if (isExceeded) { playExceeded(); vibrateExceeded() } else { playSuccess(); vibrateSuccess() }
-      const collectingForHousehold = familyScanMode && !isExceeded && (uidTakenCounts[mealId] ?? 0) > 0
+      if (shown.status === 'ok') { playSuccess(); vibrateSuccess() }
+      else if (shown.status === 'exceeded') { playExceeded(); vibrateExceeded() }
+      else { playError(); vibrateError() }
+
+      const { registerMeals, meals: personMeals, takenCounts, pickupsByMeal } = local
+      const ordered = registerMeals.find((r) => r.mealId === mealId)?.qty ?? 0
+      const taken = takenCounts[mealId] ?? 0
       setResult({
         name, uid, mealId, mealLabel,
         mealOrdered: ordered,
-        mealTaken: newTaken,
-        mealRemaining: Math.max(0, ordered - newTaken),
-        status: isExceeded ? 'exceeded' : 'ok',
-        collectingForHousehold,
-        trackers,
-        mealPlans: buildMealPlans(registerMeals, personMeals, updatedTakenCounts, updatedPickupsByMeal),
+        mealTaken: taken,
+        mealRemaining: Math.max(0, ordered - taken),
+        status: shown.status,
+        errorMessage: shown.status === 'error' ? shown.note : undefined,
+        note: shown.status === 'exceeded' ? shown.note : undefined,
+        unconfirmed,
+        collectingForHousehold: familyScanMode && shown.status === 'ok' && (pickupsByMeal[mealId] ?? []).filter((p) => p.uid === profile.uid).length > 1,
+        trackers: shown.status === 'error' ? [] : (pickupsByMeal[mealId] ?? []).map((p) => ({ name: p.name, scannedAt: p.scannedAt })),
+        mealPlans: buildMealPlans(registerMeals, personMeals, takenCounts, pickupsByMeal),
       })
-
-      // Queue the scan locally; the background flush sends it after the volunteer
-      // taps Scan Next. Use profile.uid (not the raw scanned uid) so numeric-ID
-      // lookups store the canonical uid — otherwise the next lookupByUid won't find this entry.
-      if (!isExceeded) {
-        const { id: localQueueId, clientScanId } = await queueScan(profile.uid, mealId)
-        undoInfoRef.current = { localId: localQueueId, clientScanId }
-      }
     } catch (e) {
       playError(); vibrateError()
       setResult({
@@ -233,11 +229,7 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
   }, [manualUid, handleScan])
 
   const reset = async () => {
-    // Volunteer moved on without undoing — confirm the scan so the flush picks it up
-    if (undoInfoRef.current) {
-      await confirmScan(undoInfoRef.current.localId)
-      undoInfoRef.current = null
-    }
+    undoInfoRef.current = null
 
     loadingRef.current = false
     setResult(null)
@@ -249,8 +241,8 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
   const handleUndo = async () => {
     const info = undoInfoRef.current
     if (info) {
-      await deleteScan(info.localId)
-      undoInfoRef.current = null
+      await undoScan(info.uid, info.mealId, info.clientScanId)
+      void flushCancels()
     }
     await reset()
   }
@@ -263,6 +255,8 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
     const id = selectedMealId ?? detectCurrentMeal(meals)
     return meals.find((m) => m.id === id)
   }, [meals, selectedMealId])
+
+  useMealRefresh(activeMeal)
 
   const activeMealOutOfWindow = selectedMealId !== undefined && activeMeal !== undefined && !isMealInWindow(activeMeal)
 
@@ -293,6 +287,19 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
 
   return (
     <div className="min-h-full flex flex-col">
+      {!online && (
+        <div role="status" className="px-4 py-2 bg-yellow-700 text-yellow-100 text-sm font-semibold">
+          離線 Offline · 家庭數量可能未更新 Family count may be out of date
+        </div>
+      )}
+
+      {refused.map((r) => (
+        <div key={r.id} role="alert" className="flex items-center gap-3 px-4 py-3 bg-red-700 border-b border-red-500 text-white text-sm font-semibold">
+          <span className="flex-1">✗ {r.name} 未獲接受 Refused · {r.reason}</span>
+          <button onClick={() => void db.scanQueue.update(r.id, { acked: true })} className="shrink-0 border border-red-300 rounded px-3 py-1">知道了 OK</button>
+        </div>
+      ))}
+
       {/* Meal selector */}
       <MealPillBar
         meals={meals}
@@ -389,6 +396,13 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
             </div>
           </div>
 
+
+          {(result.unconfirmed || result.note) && (
+            <div className="px-4 py-2 border-b border-blue-800 text-sm font-semibold text-yellow-300">
+              {result.note && <div>{result.note}</div>}
+              {result.unconfirmed && <div>未確認 Not confirmed</div>}
+            </div>
+          )}
 
           {/* Name + meal context */}
           <div className="px-4 py-3 border-b border-blue-800 flex items-baseline gap-3 flex-wrap">
@@ -548,6 +562,26 @@ export default function MealScan({ manualEntryEnabled, familyScanMode, isSynced,
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+
+type Verdict = { status: 'ok' | 'exceeded' | 'error'; note?: string }
+
+function verdict(local: NonNullable<Awaited<ReturnType<typeof lookupByUid>>>, mealId: number, familyScanMode: boolean): Verdict {
+  if (local.profile.cancelled) return { status: 'error', note: reasonText('CANCELLED') }
+  const ordered = local.registerMeals.find((r) => r.mealId === mealId)?.qty ?? 0
+  if (ordered === 0) return { status: 'error', note: reasonText('NO_ORDER') }
+  // Family OFF: quota is 1 per UID; Family ON: quota is household total
+  if (familyScanMode ? (local.takenCounts[mealId] ?? 0) >= ordered : (local.uidTakenCounts[mealId] ?? 0) >= 1) {
+    return { status: 'exceeded' }
+  }
+  return { status: 'ok' }
+}
+
+function fromReply(reply: ScanOutcome): Verdict {
+  if (reply.outcome === 'SUCCESS') return { status: 'ok' }
+  if (reply.reason === 'QUOTA_USED') return { status: 'exceeded' }
+  if (reply.reason === 'ALREADY_PICKED_UP') return { status: 'exceeded', note: reasonText(reply.reason) }
+  return { status: 'error', note: reasonText(reply.reason) }
+}
 
 function LocationBadge({ locationId }: { locationId: number }) {
   if (locationId === 1)

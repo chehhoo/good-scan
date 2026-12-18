@@ -43,9 +43,14 @@ export async function mockSyncEndpoints(
   await page.route('**/api/scan/sync/voided-scans', (r) =>
     r.fulfill({ json: [] })
   )
-  await page.route('**/api/scan/sync/scans', (r) =>
+  await page.route('**/api/scan/sync/scans*', (r) =>
     r.fulfill({ json: overrides.scans ?? [] })
   )
+  // By default a scan never reaches good-api, so tests see the phone's own verdict (and no
+  // request can fall through the dev proxy to a real server)
+  await page.route('**/api/scan/sync/scan', (r) => r.abort())
+  await page.route('**/api/scan/sync/cancel', (r) => r.fulfill({ status: 204 }))
+  await page.route('**/api/scan/sync/flush', (r) => r.fulfill({ json: { accepted: [], rejected: [] } }))
 }
 
 /**

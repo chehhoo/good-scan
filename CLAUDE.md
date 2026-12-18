@@ -144,19 +144,25 @@ Volunteers log in once with an **event access code** (`POST /api/auth/volunteer`
     GET /api/scan/sync/scans          → replace all synced scanQueue entries
   lastCacheSyncAt saved to localStorage for StatusDot stale-check across reloads
 
-── On QR scan (online or offline) ───────────────────────────────────
-  lookupByUid(uid)       → IndexedDB only — instant, no network
-  queueScan(uid, mealId) → written to scanQueue in IndexedDB
-  (if online) POST /api/meal/scan   → background, non-blocking
-  display result immediately from IndexedDB data
+── On QR scan ───────────────────────────────────────────────────────
+  lookupByUid(uid) → the phone's own verdict; queueScan() if it would serve
+  online:  POST /api/scan/sync/scan at once, wait up to 1 s
+             reply in time → show good-api's outcome + household pickups
+             too slow      → show the phone's verdict, "未確認 Not confirmed";
+                             a late refusal raises a red warning on the Meal tab
+  offline: show the phone's verdict; the flush sends it later. Banner on the Meal tab
+  Undo:    remove locally + queue POST /api/scan/sync/cancel (table `cancels`)
 
 ── Background flush (every 10s, only when online) ────────────────────
-  getPendingScans()
-    → syncApi.flushScans(pending) → POST /api/scan/sync/flush
-    → markSynced(id) for each accepted localId
+  flushCancels(), then getPendingScans() → POST /api/scan/sync/flush
 
-── Cache re-sync (every 5 min, only when online) ─────────────────────
-  warmUpCache() → full clear + replace of all read-only tables
+── Refreshing (design: docs/scan-sync-design.md) ─────────────────────
+  Meal selected/auto-switched → that meal's pickups (GET /scan/sync/scans?mealId=)
+  Every 60 s on the Meal tab while the meal is served → same; skipped if a scan
+    was under 5 s ago, but never delayed past 2 min   (src/sync/useMealRefresh.ts)
+  Hourly, after 2 min without a scan → warmUpCache() (everything)
+  Login, app start, reconnect, Sync, unknown code, no meal order → warmUpCache()
+  Data counts as stale after 90 min (src/sync/stale.ts); offline never locks scanning
 
 ── Workbox BackgroundSync (Service Worker) ───────────────────────────
   POST /api/meal/scan queued in "scan-queue"
@@ -184,10 +190,10 @@ Shown in the app header at all times. Tapping it (when online + stale + not alre
 
 | Color | Condition |
 |---|---|
-| Green | Online + cache fresh (last sync < 30 min ago) |
+| Green | Online + cache fresh (last sync < 90 min ago) |
 | Yellow (static) | Offline — shows count of unsynced scans in queue |
 | Yellow (pulsing) | Actively syncing in response to tap |
-| Red | Cache stale (last sync > 30 min ago) — tappable to trigger sync |
+| Red | Cache stale (last sync > 90 min ago) — tappable to trigger sync |
 
 `lastCacheSyncAt` is persisted to `localStorage` so the stale indicator survives page reloads.
 
@@ -233,8 +239,8 @@ package.json               key deps: react 18, dexie 4, @zxing/library, vite-plu
 ### Key Conventions
 
 - **API calls:** All in `src/api/client.ts` — never import axios directly in pages or components.
-- **Offline reads:** `lookupByUid()` only — zero network calls for MealScan result display.
-- **Offline writes:** `queueScan()` first, then attempt `scanApi.scan()` in background.
+- **Scan results:** good-api decides when it answers within 1 s; otherwise `lookupByUid()` on the phone. Never wait longer.
+- **Offline writes:** `queueScan()` first, then `sendScan()` (src/sync/scanSync.ts).
 - **Cache warm-up:** Always `clear()` + `bulkAdd()` for read-only tables — never `bulkPut`. This prevents stale previous-event data from surviving into a new event.
 - **UI language:** Chinese first, English second (e.g., `餐食 Meal`, `订了 Order`).
 - **Styling:** Dark blue theme (`bg-blue-950`). Large touch targets for noisy venue use.
@@ -255,6 +261,8 @@ package.json               key deps: react 18, dexie 4, @zxing/library, vite-plu
 | GET | `/scan/sync/register-meals` | All household meal orders |
 | GET | `/scan/sync/voided-scans` | Scan records voided server-side |
 | GET | `/scan/sync/scans` | All confirmed scan records (for local cache) |
+| POST | `/scan/sync/scan` | One scan: SUCCESS / REJECT / NO_RECORD + household pickups |
+| POST | `/scan/sync/cancel` | Undo by `clientScanId` |
 | POST | `/scan/sync/flush` | Bulk flush queued scans; returns `{ accepted: number[] }` |
 | POST | `/meal/scan` | Record single meal pickup (also called per-scan) |
 | POST | `/scan/sync/checkin` | Conference check-in for a UID (`syncApi.checkIn`) |

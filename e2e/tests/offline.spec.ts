@@ -15,7 +15,7 @@ test.describe('Offline operation', () => {
     await gotoAndSync(page)
 
     await context.setOffline(true)
-    await expect(page.getByText('離線 Offline')).toBeVisible()
+    await expect(page.getByText('離線 Offline', { exact: true })).toBeVisible()
 
     await page.locator('input[placeholder="手動輸入 Person ID"]').fill('U001')
     await page.locator('button:has-text("查詢 Go")').click()
@@ -29,7 +29,7 @@ test.describe('Offline operation', () => {
     await gotoAndSync(page)
 
     await context.setOffline(true)
-    await expect(page.getByText('離線 Offline')).toBeVisible()
+    await expect(page.getByText('離線 Offline', { exact: true })).toBeVisible()
 
     await page.locator('input[placeholder="手動輸入 Person ID"]').fill('U001')
     await page.locator('button:has-text("查詢 Go")').click()

@@ -33,7 +33,7 @@ test.describe('StatusDot', () => {
     await page.route('**/api/scan/sync/**', route => route.abort())
     // Write a stale timestamp AFTER setting the route so the reload reads it
     await page.evaluate(() => {
-      const stale = new Date(Date.now() - 31 * 60 * 1000).toISOString()
+      const stale = new Date(Date.now() - 91 * 60 * 1000).toISOString()
       localStorage.setItem('lastCacheSyncAt', stale)
     })
     await page.reload()
@@ -49,7 +49,7 @@ test.describe('StatusDot', () => {
     // Same approach: abort sync routes, keep event-info alive
     await page.route('**/api/scan/sync/**', route => route.abort())
     await page.evaluate(() => {
-      const stale = new Date(Date.now() - 31 * 60 * 1000).toISOString()
+      const stale = new Date(Date.now() - 91 * 60 * 1000).toISOString()
       localStorage.setItem('lastCacheSyncAt', stale)
     })
     await page.reload()

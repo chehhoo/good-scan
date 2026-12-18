@@ -1,3 +1,4 @@
+import { STALE_AFTER_MS } from '../sync/stale'
 import { useState } from 'react'
 
 interface StatusDotProps {
@@ -11,7 +12,7 @@ export default function StatusDot({ online, pendingCount, lastSyncAt, onSync }: 
   const [syncing, setSyncing] = useState(false)
 
   const stale = lastSyncAt
-    ? Date.now() - lastSyncAt.getTime() > 30 * 60 * 1000
+    ? Date.now() - lastSyncAt.getTime() > STALE_AFTER_MS
     : true
 
   let color: string

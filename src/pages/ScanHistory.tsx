@@ -50,7 +50,7 @@ export default function ScanHistory() {
       const mealById = new Map(meals.map((m) => [m.id, m]))
       setItems(scans.map((scan) => ({
         scan,
-        profile: profileByUid.get(scan.uid),
+        profile: profileByUid.get(scan.collectorUid ?? scan.uid),
         meal: mealById.get(scan.mealId),
       })))
     } finally {

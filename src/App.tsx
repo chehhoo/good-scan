@@ -8,9 +8,13 @@ import StatusDot from './components/StatusDot'
 import UpdatePrompt from './components/UpdatePrompt'
 import { db, markSynced, markRefused, getPendingScans, getPendingCount, removeVoidedScans, replaceServerScans } from './db/localDb'
 import { syncApi, eventApi, type ActiveEvent } from './api/client'
+import { flushCancels, msSinceLastScan } from './sync/scanSync'
+import { STALE_AFTER_MS } from './sync/stale'
 import { seedPracticeDb, resetPracticeScans } from './practice/practiceData'
 import { PRACTICE_MODE } from './practice/practiceMode'
 
+const FULL_REFRESH_MS = 60 * 60 * 1000
+const IDLE_MS = 2 * 60 * 1000 // no scan for this long: the hourly refresh may run
 const PRACTICE_RESET_MS = 30 * 60 * 1000 // auto-clear scans every 30 min
 
 type Tab = 'meal' | 'checkin' | 'info' | 'history'
@@ -31,6 +35,9 @@ export default function App() {
   const cacheIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const pingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const warmingUp = useRef(false)
+  const lastFullAt = useRef(0)
+  const resultShown = useRef(false)
+  useEffect(() => { resultShown.current = isScanning }, [isScanning])
   const warmUpInFlight = useRef<Promise<void> | null>(null)
   const lastMissRefreshAt = useRef(0)
   const flushing = useRef(false)
@@ -141,14 +148,17 @@ export default function App() {
     // Flush scan queue every 10s. The badge is refreshed on every tick too, because
     // flushQueue only does it after a successful send.
     syncIntervalRef.current = setInterval(() => {
-      if (navigator.onLine) flushQueue()
+      if (navigator.onLine) void flushCancels().then(flushQueue)
       refreshPendingCount()
     }, 10_000)
 
-    // Re-sync cache every 5 minutes so data stays fresh
+    // The whole event once an hour, when nobody is being served; pickups are kept current
+    // by each scan's reply and the meal screen's own refresh
     cacheIntervalRef.current = setInterval(() => {
-      if (navigator.onLine) warmUpCache()
-    }, 5 * 60_000)
+      if (!navigator.onLine || Date.now() - lastFullAt.current < FULL_REFRESH_MS) return
+      if (msSinceLastScan() < IDLE_MS || resultShown.current) return
+      warmUpCache()
+    }, 10_000)
 
     // Ping server every 30s to keep reachability status accurate
     pingIntervalRef.current = setInterval(checkReachability, 30_000)
@@ -188,6 +198,7 @@ export default function App() {
     if (!navigator.onLine) return
     if (warmingUp.current) return
     warmingUp.current = true
+    const since = Date.now()
     try {
       const [profiles, meals, registerMeals, voided, serverScans] = await Promise.all([
         syncApi.profiles(),
@@ -196,7 +207,7 @@ export default function App() {
         syncApi.voidedScans(),
         syncApi.scans(),
       ])
-      await db.transaction('rw', db.profiles, db.meals, db.registerMeals, db.scanQueue, async () => {
+      await db.transaction('rw', [db.profiles, db.meals, db.registerMeals, db.scanQueue, db.cancels], async () => {
         // Full replace — clear first so records from a previous event don't linger
         await db.profiles.clear()
         await db.profiles.bulkAdd(profiles.data)
@@ -207,9 +218,10 @@ export default function App() {
         // Remove locally-cached scans that were voided server-side (unsent re-scans are kept)
         await removeVoidedScans(voided.data)
         // Merge server scan records (also clears synced+refused leftovers from older builds)
-        await replaceServerScans(serverScans.data)
+        await replaceServerScans(serverScans.data, since)
       })
       const now = new Date()
+      lastFullAt.current = now.getTime()
       setLastSyncAt(now)
       localStorage.setItem('lastCacheSyncAt', now.toISOString())
     } catch (e: unknown) {
@@ -264,6 +276,8 @@ export default function App() {
   }
 
   function formatRefusedReason(reason: string): string {
+    if (reason.includes('Already picked up')) return '已領取過 Already picked up'
+    if (reason.includes('Registration cancelled')) return '此人已取消報名 Registration cancelled'
     if (reason.includes('Quota exceeded')) return '已超過此家庭訂餐數量 Over the family\'s order'
     return reason
   }
@@ -352,8 +366,8 @@ export default function App() {
 
       {/* Page content */}
       <main className="flex-1 overflow-y-auto">
-        {tab === 'meal' && <MealScan manualEntryEnabled={manualEntryEnabled} familyScanMode={familyScanMode} isSynced={lastSyncAt !== null && Date.now() - lastSyncAt.getTime() <= 30 * 60 * 1000} onCacheMiss={refreshOnCacheMiss} onResultChange={setIsScanning} />}
-        {tab === 'checkin' && <CheckIn manualEntryEnabled={manualEntryEnabled} isSynced={lastSyncAt !== null && Date.now() - lastSyncAt.getTime() <= 30 * 60 * 1000} onCacheMiss={refreshOnCacheMiss} onResultChange={setIsScanning} />}
+        {tab === 'meal' && <MealScan online={online || PRACTICE_MODE} manualEntryEnabled={manualEntryEnabled} familyScanMode={familyScanMode} isSynced={lastSyncAt !== null && (!online || Date.now() - lastSyncAt.getTime() <= STALE_AFTER_MS)} onCacheMiss={refreshOnCacheMiss} onResultChange={setIsScanning} />}
+        {tab === 'checkin' && <CheckIn manualEntryEnabled={manualEntryEnabled} isSynced={lastSyncAt !== null && (!online || Date.now() - lastSyncAt.getTime() <= STALE_AFTER_MS)} onCacheMiss={refreshOnCacheMiss} onResultChange={setIsScanning} />}
         {tab === 'info' && <MealInfo refreshKey={infoRefreshKey} onSync={warmUpCache} />}
         {tab === 'history' && <ScanHistory />}
       </main>
