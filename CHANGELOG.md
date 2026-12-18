@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.0](https://github.com/chehhoo/good-scan/compare/v1.20.1...v1.21.0) (2026-12-18)
+
+
+### Features
+
+* send each scan at once and refresh pickups by meal ([#114](https://github.com/chehhoo/good-scan/issues/114)) ([bf5e905](https://github.com/chehhoo/good-scan/commit/bf5e905bc313d55ac557448d3b6a55a3cc9b7fb2))
+
 ## [1.20.1](https://github.com/chehhoo/good-scan/compare/v1.20.0...v1.20.1) (2026-12-12)
 
 
