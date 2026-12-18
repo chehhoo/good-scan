@@ -146,12 +146,12 @@ Volunteers log in once with an **event access code** (`POST /api/auth/volunteer`
 
 ── On QR scan ───────────────────────────────────────────────────────
   lookupByUid(uid) → the phone's own verdict; queueScan() if it would serve
-  online:  POST /api/scan/sync/scan at once, wait up to 1 s
+  online:  POST /api/scan/sync/scan at once, wait up to 2 s
              reply in time → show good-api's outcome + household pickups
              too slow      → show the phone's verdict, "未確認 Not confirmed";
                              a late refusal raises a red warning on the Meal tab
   offline: show the phone's verdict; the flush sends it later. Banner on the Meal tab
-  Undo:    remove locally + queue POST /api/scan/sync/cancel (table `cancels`)
+  Undo:    confirm "Box not handed out?", then remove locally + queue POST /api/scan/sync/cancel (table `cancels`)
 
 ── Background flush (every 10s, only when online) ────────────────────
   flushCancels(), then getPendingScans() → POST /api/scan/sync/flush
@@ -239,7 +239,7 @@ package.json               key deps: react 18, dexie 4, @zxing/library, vite-plu
 ### Key Conventions
 
 - **API calls:** All in `src/api/client.ts` — never import axios directly in pages or components.
-- **Scan results:** good-api decides when it answers within 1 s; otherwise `lookupByUid()` on the phone. Never wait longer.
+- **Scan results:** good-api decides when it answers within 2 s; otherwise `lookupByUid()` on the phone. Never wait longer.
 - **Offline writes:** `queueScan()` first, then `sendScan()` (src/sync/scanSync.ts).
 - **Cache warm-up:** Always `clear()` + `bulkAdd()` for read-only tables — never `bulkPut`. This prevents stale previous-event data from surviving into a new event.
 - **UI language:** Chinese first, English second (e.g., `餐食 Meal`, `订了 Order`).

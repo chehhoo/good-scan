@@ -66,6 +66,7 @@ export default function MealScan({ online, manualEntryEnabled, familyScanMode, i
   const [listening, setListening] = useState(false)
 
   const [mealPlansExpanded, setMealPlansExpanded] = useState(false)
+  const [confirmingUndo, setConfirmingUndo] = useState(false)
   const undoInfoRef = useRef<{ uid: string; mealId: number; clientScanId: string } | null>(null)
   const swipeTouchRef = useRef<{ startX: number; startY: number } | null>(null)
 
@@ -230,6 +231,7 @@ export default function MealScan({ online, manualEntryEnabled, familyScanMode, i
 
   const reset = async () => {
     undoInfoRef.current = null
+    setConfirmingUndo(false)
 
     loadingRef.current = false
     setResult(null)
@@ -534,10 +536,23 @@ export default function MealScan({ online, manualEntryEnabled, familyScanMode, i
           </div>{/* end scrollable content */}
 
           {/* Fixed action row — always visible at the bottom of screen */}
+          {confirmingUndo ? (
+          <div role="alertdialog" aria-label="撤銷 Undo" className="px-4 py-4 bg-blue-950 border-t border-amber-600 shrink-0">
+            <p className="text-center text-base font-bold text-amber-300 mb-3">飯盒沒有給出？ Box not handed out?</p>
+            <div className="flex gap-3">
+              <button onClick={() => setConfirmingUndo(false)} className="flex-1 py-4 rounded-xl bg-blue-800 active:bg-blue-900 font-bold">
+                保留 Keep
+              </button>
+              <button onClick={handleUndo} className="flex-1 py-4 rounded-xl bg-amber-700 active:bg-amber-800 font-bold">
+                是，撤銷 Yes, undo
+              </button>
+            </div>
+          </div>
+          ) : (
           <div className="px-4 py-4 flex gap-3 bg-blue-950 border-t border-blue-800 shrink-0">
             {result.status === 'ok' && (
               <button
-                onClick={handleUndo}
+                onClick={() => setConfirmingUndo(true)}
                 className="rounded-xl bg-blue-900 border border-blue-700 py-4 px-4 font-semibold text-blue-200 active:bg-blue-800 transition-colors flex flex-col items-center justify-center gap-1 shrink-0"
                 style={{ minWidth: '5.5rem' }}
               >
@@ -555,6 +570,7 @@ export default function MealScan({ online, manualEntryEnabled, familyScanMode, i
               掃描下一位 Scan Next
             </button>
           </div>
+          )}
         </div>
       )}
     </div>
