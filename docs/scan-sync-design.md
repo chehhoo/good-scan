@@ -1,6 +1,6 @@
 # Scan data sync — design and implementation prompt
 
-Status: **design agreed, not implemented** (updated 2026-12-18). Spans `good-api` and `good-scan`.
+Status: **implemented** (good-api PR 469; good-scan on branch `feat/scan-sync`, 2026-12-18). Spans `good-api` and `good-scan`.
 
 Use this file as the prompt: "Implement docs/scan-sync-design.md".
 

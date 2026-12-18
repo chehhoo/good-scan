@@ -12,6 +12,7 @@ export interface CachedProfile {
   lastName: string
   rpId?: number
   checkinTime?: string | null  // ISO string if checked in, null if not
+  cancelled?: boolean          // their code is refused, whatever the household has left
 }
 
 export interface CachedMeal {
@@ -40,10 +41,22 @@ export interface ScanQueueItem {
   mealId: number
   scannedAt: string     // ISO timestamp
   synced: boolean       // false = pending flush to good-api
+  collectorUid?: string // whose code was scanned, when the box is recorded for another family member
   clientScanId: string  // UUID — dedup key sent to server with every copy of this scan
   refused?: string      // set to rejection reason when server permanently refuses this scan
   syncError?: string    // last error if sync failed
-  undoPending?: boolean // true while the 10-second undo window is open — excluded from flush
+  undoPending?: boolean // true while the scan's own request is in flight — the flush leaves it alone for 15s
+  appliedAt?: number    // when the server list this row came from was requested (ms)
+  acked?: boolean       // the volunteer has seen the refusal warning
+}
+
+/** An Undo to tell good-api about. Kept a while after sending, so an older list can't bring the pickup back. */
+export interface CancelItem {
+  clientScanId: string
+  uid: string
+  mealId: number
+  createdAt: number
+  sent: boolean
 }
 
 // ── Database ───────────────────────────────────────────────────────────────
@@ -53,6 +66,7 @@ class GoodScanDb extends Dexie {
   meals!: Table<CachedMeal>
   registerMeals!: Table<CachedRegisterMeal>
   scanQueue!: Table<ScanQueueItem>
+  cancels!: Table<CancelItem, string>
 
   constructor() {
     // Practice gets its own database so it can never wipe or upload real scans
@@ -63,6 +77,7 @@ class GoodScanDb extends Dexie {
       registerMeals: 'id, householdId, mealId, registerId',
       scanQueue:     '++id, uid, mealId, [uid+mealId], synced, scannedAt',
     })
+    this.version(2).stores({ cancels: 'clientScanId' })
   }
 }
 
@@ -115,8 +130,8 @@ export async function lookupByUid(uid: string) {
     takenCounts[mealId] = entries.length
     uidTakenCounts[mealId] = entries.filter((e) => e.uid === profile.uid).length
     pickupsByMeal[mealId] = entries.map((e) => ({
-      uid: e.uid,
-      name: nameByUid.get(e.uid) ?? e.uid,
+      uid: e.collectorUid ?? e.uid,
+      name: nameByUid.get(e.collectorUid ?? e.uid) ?? e.collectorUid ?? e.uid,
       scannedAt: e.scannedAt,
     }))
   }
@@ -124,8 +139,9 @@ export async function lookupByUid(uid: string) {
   return { profile, registerMeals, meals, takenCounts, uidTakenCounts, pickupsByMeal }
 }
 
-export async function queueScan(uid: string, mealId: number): Promise<{ id: number; clientScanId: string }> {
-  const clientScanId = crypto.randomUUID()
+export async function queueScan(
+  uid: string, mealId: number, clientScanId: string = crypto.randomUUID(),
+): Promise<{ id: number; clientScanId: string }> {
   const id = await db.scanQueue.add({
     uid,
     mealId,
@@ -137,7 +153,7 @@ export async function queueScan(uid: string, mealId: number): Promise<{ id: numb
   return { id: id as number, clientScanId }
 }
 
-// Called when the undo window closes without the volunteer undoing the scan.
+// Called when the scan's own request is over, so the flush may (re)send it.
 export async function confirmScan(id: number) {
   return db.scanQueue.update(id, { undoPending: false })
 }
@@ -186,40 +202,64 @@ export async function removeVoidedScans(voided: { uid: string; mealId: number }[
 }
 
 export interface ServerScan {
-  uid: string
+  uid: string            // whose box it is
+  collectorUid?: string | null  // whose code was scanned; in family mode it can differ
   mealId: number
   scannedAt: string
   clientScanId?: string
 }
 
-// Replace the local copy of the server's pickup list. Drops synced rows and unsent rows
-// the server confirms, then stores the server's list as synced. Match by clientScanId when
-// the server provides it (v3.44+); fall back to uid:mealId for older server scans.
-// Call inside a transaction on scanQueue.
-export async function replaceServerScans(serverScans: ServerScan[]) {
-  const serverClientScanIds = new Set(serverScans.map((s) => s.clientScanId).filter(Boolean))
-  const confirmedKeys = new Set(serverScans.filter((s) => !s.clientScanId).map((s) => `${s.uid}:${s.mealId}`))
+// Replace the local copy of the server's pickup list, or of the part of it named by `scope` (one meal, or
+// one household's pickups of a meal). Drops synced rows and unsent rows the server confirms, then stores the
+// server's list as synced. Match by clientScanId when the server provides it (v3.44+); fall back to
+// uid:mealId for older server scans. `since` is when the list was requested: a row from a later request is
+// newer than this list and is kept. Call inside a transaction on scanQueue and cancels.
+export async function replaceServerScans(
+  serverScans: ServerScan[], since: number = Date.now(), scope?: { mealId: number; uids?: string[] },
+) {
+  const undone = new Set((await db.cancels.toArray()).map((c) => c.clientScanId))
+  const inScope = (s: { uid: string; mealId: number }) =>
+    !scope || (s.mealId === scope.mealId && (!scope.uids || scope.uids.includes(s.uid)))
+  const listed = serverScans.filter((s) =>
+    (!scope || s.mealId === scope.mealId) && !(s.clientScanId && undone.has(s.clientScanId)))
+  const serverClientScanIds = new Set(listed.map((s) => s.clientScanId).filter(Boolean))
+  const confirmedKeys = new Set(listed.filter((s) => !s.clientScanId).map((s) => `${s.uid}:${s.mealId}`))
+  const kept = new Set<string>()
   const staleIds = await db.scanQueue
     .filter((s) => {
+      // the server may have recorded it for another member of the household, so match the id before the scope
+      if (!s.refused && s.clientScanId && serverClientScanIds.has(s.clientScanId)) return true
+      if (!inScope(s)) return false
       // A row that is both synced and refused is a leftover from v1.13.2–v1.16.0, which
       // re-sent downloaded pickups and marked them refused. It is not a real refusal.
-      if (s.synced) return true
+      if (s.synced) {
+        if ((s.appliedAt ?? 0) > since) { kept.add(s.clientScanId); return false }
+        return true
+      }
       if (s.refused) return false  // genuine refusal — stays until the volunteer dismisses it
-      if (s.clientScanId && serverClientScanIds.has(s.clientScanId)) return true
-      if (!s.clientScanId && confirmedKeys.has(`${s.uid}:${s.mealId}`)) return true
-      return false
+      return !s.clientScanId && confirmedKeys.has(`${s.uid}:${s.mealId}`)
     })
     .primaryKeys()
   await db.scanQueue.bulkDelete(staleIds as number[])
   await db.scanQueue.bulkAdd(
-    serverScans.map((s) => ({
+    listed.filter((s) => inScope(s) && !(s.clientScanId && kept.has(s.clientScanId))).map((s) => ({
       uid: s.uid,
+      collectorUid: s.collectorUid ?? undefined,
       mealId: s.mealId,
       scannedAt: s.scannedAt,
       synced: true as const,
       clientScanId: s.clientScanId ?? crypto.randomUUID(),
+      appliedAt: since,
     }))
   )
+}
+
+/** Undo: drop the pickup here, and remember to cancel it on good-api. */
+export async function undoScan(uid: string, mealId: number, clientScanId: string) {
+  await db.transaction('rw', db.scanQueue, db.cancels, async () => {
+    await db.scanQueue.filter((s) => s.clientScanId === clientScanId).delete()
+    await db.cancels.put({ clientScanId, uid, mealId, createdAt: Date.now(), sent: false })
+  })
 }
 
 export async function getRefusedScans(): Promise<ScanQueueItem[]> {
