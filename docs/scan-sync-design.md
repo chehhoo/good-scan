@@ -54,6 +54,21 @@ good-api answers each scan with exactly one of these, and good-scan shows it. No
 - **Remove the per-person limit** of 3 scans a minute: one code may collect for a whole family. The quota and `clientScanId` already prevent extra boxes.
 - **Undo does not undo check-in.** It cancels the meal pickup only.
 
+## Retry and History status (as built, 1.21.0)
+
+**待同步** means good-api has not confirmed the pickup yet; **已同步** means it has; **被拒** means it was refused for a final reason and is not sent again. In practice mode nothing is sent, so scans stay 待同步.
+
+| First send | Retried |
+|---|---|
+| Failed quickly (server down, error reply) | Next 10-second tick |
+| No reply | The send gives up after 15 s, then usually the next tick |
+| Phone offline | First tick after it is back online |
+| Retry fails too | Every tick until it succeeds; no back-off or limit |
+
+- All waiting scans are uploaded together (`POST /api/scan/sync/flush`), one upload at a time; a hung upload can hold up the next for up to 60 s.
+- Every copy carries the same `clientScanId`, so good-api records a pickup once.
+- Nothing is sent while the app is closed; waiting scans go when it is reopened.
+
 ## Refresh rules
 
 | # | Trigger | Data | Condition | State |
