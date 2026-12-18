@@ -42,7 +42,7 @@ const EXERCISES: [string, string, string][] = [
     '紅色：沒有訂餐記錄 → 確認餐次，再請到服務台\nRed: No meal order → check the meal, then help desk'],
   ['無效證件 Invalid ID', '掃 P999\nScan P999',
     '紅色：沒有這個註冊記錄 → 確認是大會名牌、重掃，再請到服務台\nRed: UID not found → check badge, rescan, then help desk'],
-  ['撤銷 Undo', '掃 P001，先按「撤銷」（不要按下一位），再掃 P001\nScan P001, tap Undo (not Scan Next), scan again',
+  ['撤銷 Undo', '掃 P001，先按「撤銷」並確認（不要按下一位），再掃 P001\nScan P001, tap Undo and confirm (not Scan Next), scan again',
     '兩次都成功\nServed both times'],
   ['選錯餐次 Wrong meal', '餐次選「晚餐」，掃 P001，完成後改回午餐\nPick Dinner, scan P001, then switch back to Lunch',
     '紅色：沒有訂餐記錄\nRed: No meal order'],

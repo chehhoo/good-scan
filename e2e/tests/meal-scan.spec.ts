@@ -139,6 +139,7 @@ test.describe('MealScan', () => {
 
     // Tap the undo button
     await page.locator('button:has-text("撤銷 Undo")').click()
+    await page.locator('button:has-text("Yes, undo")').click()
 
     // Result disappears, back to scanner
     await expect(page.getByText('成功！請拿飯盒')).not.toBeVisible()

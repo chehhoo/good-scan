@@ -2,7 +2,7 @@ import { syncApi, type ScanOutcome } from '../api/client'
 import { db, confirmScan, markRefused, replaceServerScans } from '../db/localDb'
 import { PRACTICE_MODE } from '../practice/practiceMode'
 
-export const REPLY_WAIT_MS = 1_000
+export const REPLY_WAIT_MS = 2_000
 const SENT_CANCEL_KEEP_MS = 10 * 60_000
 
 let lastScanAt = 0
@@ -34,7 +34,7 @@ export async function applyOutcome(reply: ScanOutcome, clientScanId: string, sin
 }
 
 /**
- * Send one scan. `inTime` is the reply if it came within a second, else null; `late` then resolves with
+ * Send one scan. `inTime` is the reply if it came within REPLY_WAIT_MS, else null; `late` then resolves with
  * it when it does arrive (null if it never will — the queued row is sent again by the flush).
  */
 export async function sendScan(uid: string, mealId: number, clientScanId: string, rowId?: number) {

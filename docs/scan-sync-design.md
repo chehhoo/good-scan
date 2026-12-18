@@ -19,12 +19,12 @@ When online:
 
 | Situation | What the volunteer sees |
 |---|---|
-| Reply within 1 s | good-api's verdict and counts |
-| Online but no reply within 1 s | Verdict from IndexedDB, marked **未確認 Not confirmed** |
+| Reply within 2 s | good-api's verdict and counts |
+| Online but no reply within 2 s | Verdict from IndexedDB, marked **未確認 Not confirmed** |
 | Offline | Verdict from IndexedDB, with the offline banner only |
 | good-api later refuses the scan | A warning at once, with the attendee's name, as well as the History entry |
 
-This replaces the earlier rule that a scan is held until confirmed. It is a change to "results come from IndexedDB only": the phone now waits up to 1 s when online.
+This replaces the earlier rule that a scan is held until confirmed. It is a change to "results come from IndexedDB only": the phone now waits up to 2 s when online (1 s until 1.21.0; raised so two phones are less likely both to serve the last box).
 
 ## Decided: keep scanning when offline
 
@@ -45,7 +45,7 @@ good-api answers each scan with exactly one of these, and good-scan shows it. No
 | No record | Code not found, not registered for the event, or no order for this meal | Red, with the reason |
 
 - Today a second box for the same person (family scan off) gets the same 200 as a resend. These must be told apart.
-- **A cancelled or removed person's code is refused outright**, even when the rest of the household still attends and has boxes left. good-api checks the scanned person's status and their registration's status, not only meal orders. The phone, offline or on a 1 s timeout, refuses too, so the sync data must mark these people rather than just drop them (dropping them would show "UID not found").
+- **A cancelled or removed person's code is refused outright**, even when the rest of the household still attends and has boxes left. good-api checks the scanned person's status and their registration's status, not only meal orders. The phone, offline or on a 2 s timeout, refuses too, so the sync data must mark these people rather than just drop them (dropping them would show "UID not found").
 - Offline scans refused later by `flush` use the same reasons.
 - Errors that are not an outcome (no network, server error) stay queued and are retried.
 
@@ -68,6 +68,11 @@ good-api answers each scan with exactly one of these, and good-scan shows it. No
 - All waiting scans are uploaded together (`POST /api/scan/sync/flush`), one upload at a time; a hung upload can hold up the next for up to 60 s.
 - Every copy carries the same `clientScanId`, so good-api records a pickup once.
 - Nothing is sent while the app is closed; waiting scans go when it is reopened.
+
+## Undo confirmation and storage
+
+- Undo asks **飯盒沒有給出？ Box not handed out?** and cancels only on **是，撤銷 Yes, undo**.
+- The app asks the browser for persistent storage, so unsent scans are less likely to be cleared when a phone runs low on space. The browser may refuse.
 
 ## Refresh rules
 
@@ -107,7 +112,7 @@ Check what `POST /api/meal/scan` already does before adding anything. Older good
 ## good-scan changes
 
 - Refuse a code marked cancelled, using local data.
-- Send on scan with the 1 s limit. A request that times out stays queued and is retried with the same `clientScanId`.
+- Send on scan with the 2 s limit. A request that times out stays queued and is retried with the same `clientScanId`.
 - A late reply updates the local database, and warns if the scan was refused.
 - Undo removes the local row and sends the cancel. If the cancel cannot be sent, queue it and retry.
 - One merge function replaces synced rows within a scope: a meal, or a household and meal.
@@ -127,7 +132,7 @@ Check what `POST /api/meal/scan` already does before adding anything. Older good
 ## Done when
 
 - good-api tests: two simultaneous scans for a last box give one served and one refused; cancel is idempotent and works before and after the scan.
-- good-scan unit tests cover the merge and the 1 s fallback, late refusal, and Undo online and offline.
+- good-scan unit tests cover the merge and the 2 s fallback, late refusal, and Undo online and offline.
 - Tests with a fake clock cover each refresh trigger and the busy and idle rules.
 - Two browsers against a local good-api: scanning two family members gives the second phone quota exceeded.
 - good-api tests cover each outcome and a family collecting more than 3 boxes on one code.

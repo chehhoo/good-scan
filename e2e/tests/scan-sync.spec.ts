@@ -36,15 +36,15 @@ test.describe('Scan sync', () => {
     await expect(page.getByText('未確認 Not confirmed')).not.toBeVisible()
   })
 
-  test('no reply within a second shows the phone verdict, marked not confirmed', async ({ page }) => {
-    await answer(page, served, 2_500)
+  test('no reply within 2 seconds shows the phone verdict, marked not confirmed', async ({ page }) => {
+    await answer(page, served, 3_500)
     await scan(page, 'U002')
     await expect(page.getByText('MEAL SERVED')).toBeVisible()
     await expect(page.getByText('未確認 Not confirmed')).toBeVisible()
   })
 
   test('a refusal that arrives late warns with the name', async ({ page }) => {
-    await answer(page, () => ({ outcome: 'REJECT', reason: 'QUOTA_USED' }), 2_500)
+    await answer(page, () => ({ outcome: 'REJECT', reason: 'QUOTA_USED' }), 3_500)
     await scan(page, 'U002')
     await expect(page.getByText('MEAL SERVED')).toBeVisible()
     await expect(page.getByRole('alert')).toContainText('李小紅', { timeout: 10_000 })
@@ -58,7 +58,21 @@ test.describe('Scan sync', () => {
     await expect(page.getByText('MEAL SERVED')).toBeVisible()
     const cancelled = page.waitForRequest('**/api/scan/sync/cancel')
     await page.locator('button:has-text("撤銷 Undo")').click()
+    await page.locator('button:has-text("Yes, undo")').click()
     expect((await cancelled).postDataJSON().uid).toBe('U002')
+  })
+
+  test('Keep on the Undo question leaves the pickup as it is', async ({ page }) => {
+    let cancels = 0
+    page.on('request', (r) => { if (r.url().includes('/scan/sync/cancel')) cancels++ })
+    await answer(page, served)
+    await scan(page, 'U002')
+    await page.locator('button:has-text("撤銷 Undo")').click()
+    await expect(page.getByText('Box not handed out?')).toBeVisible()
+    await page.locator('button:has-text("保留 Keep")').click()
+    await expect(page.getByText('MEAL SERVED')).toBeVisible()
+    await expect(page.locator('button:has-text("Scan Next")')).toBeVisible()
+    expect(cancels).toBe(0)
   })
 
   test('offline: banner shows and scanning carries on', async ({ page, context }) => {
