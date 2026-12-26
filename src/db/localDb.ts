@@ -48,6 +48,7 @@ export interface ScanQueueItem {
   undoPending?: boolean // true while the scan's own request is in flight — the flush leaves it alone for 15s
   appliedAt?: number    // when the server list this row came from was requested (ms)
   acked?: boolean       // the volunteer has seen the refusal warning
+  unsent?: 1            // set exactly while synced is false (kept by hooks): booleans can't be indexed
 }
 
 /** An Undo to tell good-api about. Kept a while after sending, so an older list can't bring the pickup back. */
@@ -78,6 +79,17 @@ class GoodScanDb extends Dexie {
       scanQueue:     '++id, uid, mealId, [uid+mealId], synced, scannedAt',
     })
     this.version(2).stores({ cancels: 'clientScanId' })
+    // The few unsent and refused rows must be found without reading every pickup of the event
+    this.version(3)
+      .stores({ scanQueue: '++id, uid, mealId, [uid+mealId], synced, scannedAt, unsent, refused' })
+      .upgrade((tx) => tx.table('scanQueue').toCollection().modify((s: ScanQueueItem) => {
+        if (s.synced === false) s.unsent = 1
+      }))
+    this.scanQueue.hook('creating', (_key, row) => {
+      if (row.synced === false) row.unsent = 1
+    })
+    this.scanQueue.hook('updating', (mods) =>
+      'synced' in mods ? { unsent: (mods as Partial<ScanQueueItem>).synced ? undefined : 1 } : undefined)
   }
 }
 
@@ -166,11 +178,16 @@ export async function markRefused(id: number, reason: string) {
   return db.scanQueue.update(id, { refused: reason })
 }
 
+// Never read the whole of scanQueue while serving: it grows with every pickup of the event, and reading it
+// holds up the next scan on a phone. These two go through an index instead.
+const unsentScans = () => db.scanQueue.where('unsent').equals(1).filter((s) => !s.refused)
+export const refusedScans = () => db.scanQueue.where('refused').above('')
+
 // Count ALL unsynced records for display (includes undoPending undo-window items).
 // Use this for the StatusDot pending badge — the user's scan IS pending even during undo.
 // Use getPendingScans() for flush — that one excludes the undo window.
 export async function getPendingCount(): Promise<number> {
-  return db.scanQueue.filter((s) => s.synced === false && !s.refused).count()
+  return unsentScans().count()
 }
 
 export async function getPendingScans(): Promise<ScanQueueItem[]> {
@@ -180,12 +197,7 @@ export async function getPendingScans(): Promise<ScanQueueItem[]> {
   const graceCutoff = new Date(Date.now() - 15_000).toISOString()
   // Unsent scans only. Synced rows include every pickup downloaded from the server,
   // and sending those back can record extra boxes or undo a void or reset.
-  // Use .filter(), not .where('synced') — IndexedDB cannot index booleans.
-  return db.scanQueue.filter((s) =>
-    s.synced === false &&
-    !s.refused &&
-    (!s.undoPending || s.scannedAt < graceCutoff)
-  ).toArray()
+  return unsentScans().filter((s) => !s.undoPending || s.scannedAt < graceCutoff).toArray()
 }
 
 // Drop local copies of pickups the server has voided. Unsent scans are kept: the void
@@ -225,10 +237,34 @@ export async function replaceServerScans(
   const serverClientScanIds = new Set(listed.map((s) => s.clientScanId).filter(Boolean))
   const confirmedKeys = new Set(listed.filter((s) => !s.clientScanId).map((s) => `${s.uid}:${s.mealId}`))
   const kept = new Set<string>()
-  const staleIds = await db.scanQueue
+  // Only rows of this meal (and household) can be touched, so read just those
+  const candidates = !scope
+    ? await db.scanQueue.toArray()
+    : scope.uids
+      ? await db.scanQueue.where('[uid+mealId]').anyOf(scope.uids.map((u) => [u, scope.mealId])).toArray()
+      : await db.scanQueue.where('mealId').equals(scope.mealId).toArray()
+  // Rows already stored exactly as listed are left alone. Rewriting every pickup on each download held up
+  // scans for half a minute or more on a phone late in the event.
+  const wanted = new Map<string, ServerScan>()
+  const unnamed: ServerScan[] = []   // older servers give no clientScanId, so these are always rewritten
+  for (const s of listed.filter(inScope)) {
+    if (s.clientScanId) wanted.set(s.clientScanId, s)
+    else unnamed.push(s)
+  }
+  const unchanged = (row: ScanQueueItem) => {
+    const s = wanted.get(row.clientScanId)
+    return !!s && row.synced && !row.refused && row.appliedAt !== undefined
+      && row.uid === s.uid && row.mealId === s.mealId && row.scannedAt === s.scannedAt
+      && row.collectorUid === (s.collectorUid ?? undefined)
+  }
+  const staleIds = candidates
     .filter((s) => {
       // the server may have recorded it for another member of the household, so match the id before the scope
-      if (!s.refused && s.clientScanId && serverClientScanIds.has(s.clientScanId)) return true
+      if (!s.refused && s.clientScanId && serverClientScanIds.has(s.clientScanId)) {
+        if (!unchanged(s)) return true
+        wanted.delete(s.clientScanId)   // one copy stays; a second one of the same scan is dropped
+        return false
+      }
       if (!inScope(s)) return false
       // A row that is both synced and refused is a leftover from v1.13.2–v1.16.0, which
       // re-sent downloaded pickups and marked them refused. It is not a real refusal.
@@ -239,10 +275,10 @@ export async function replaceServerScans(
       if (s.refused) return false  // genuine refusal — stays until the volunteer dismisses it
       return !s.clientScanId && confirmedKeys.has(`${s.uid}:${s.mealId}`)
     })
-    .primaryKeys()
-  await db.scanQueue.bulkDelete(staleIds as number[])
+    .map((s) => s.id!)
+  await db.scanQueue.bulkDelete(staleIds)
   await db.scanQueue.bulkAdd(
-    listed.filter((s) => inScope(s) && !(s.clientScanId && kept.has(s.clientScanId))).map((s) => ({
+    [...wanted.values(), ...unnamed].filter((s) => !(s.clientScanId && kept.has(s.clientScanId))).map((s) => ({
       uid: s.uid,
       collectorUid: s.collectorUid ?? undefined,
       mealId: s.mealId,
@@ -257,15 +293,13 @@ export async function replaceServerScans(
 /** Undo: drop the pickup here, and remember to cancel it on good-api. */
 export async function undoScan(uid: string, mealId: number, clientScanId: string) {
   await db.transaction('rw', db.scanQueue, db.cancels, async () => {
-    await db.scanQueue.filter((s) => s.clientScanId === clientScanId).delete()
+    await db.scanQueue.where('[uid+mealId]').equals([uid, mealId]).filter((s) => s.clientScanId === clientScanId).delete()
     await db.cancels.put({ clientScanId, uid, mealId, createdAt: Date.now(), sent: false })
   })
 }
 
 export async function getRefusedScans(): Promise<ScanQueueItem[]> {
-  // refused is not indexed; full scan is acceptable here — called only when the
-  // volunteer taps the refused-scans badge, not on a recurring interval.
-  return db.scanQueue.filter((s) => !!s.refused).toArray()
+  return refusedScans().toArray()
 }
 
 export async function dismissRefusedScan(id: number) {

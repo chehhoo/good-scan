@@ -330,3 +330,21 @@ describe('hasMultipleVenues', () => {
     expect(hasMultipleVenues([])).toBe(false)
   })
 })
+
+describe('replaceServerScans rewrites only what changed', () => {
+  const at = '2026-12-26T18:00:00'
+  const server = (id: string, scannedAt = at) => ({ uid: 'U001', mealId: 9, scannedAt, clientScanId: id })
+  const run = (list: ReturnType<typeof server>[], since: number) =>
+    db.transaction('rw', db.scanQueue, db.cancels, () => replaceServerScans(list, since))
+  const ids = async () => Object.fromEntries((await db.scanQueue.where('mealId').equals(9).toArray()).map((r) => [r.clientScanId, r.id]))
+
+  it('keeps an unchanged row, rewrites a changed one, drops a removed one', async () => {
+    await run([server('same'), server('edit'), server('gone')], 1)
+    const before = await ids()
+    await run([server('same'), server('edit', '2026-12-26T18:05:00'), server('new')], 2)
+    const after = await ids()
+    expect(Object.keys(after).sort()).toEqual(['edit', 'new', 'same'])
+    expect(after.same).toBe(before.same)
+    expect(after.edit).not.toBe(before.edit)
+  })
+})

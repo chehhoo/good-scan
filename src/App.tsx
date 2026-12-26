@@ -207,7 +207,7 @@ export default function App() {
         syncApi.voidedScans(),
         syncApi.scans(),
       ])
-      await db.transaction('rw', [db.profiles, db.meals, db.registerMeals, db.scanQueue, db.cancels], async () => {
+      await db.transaction('rw', [db.profiles, db.meals, db.registerMeals], async () => {
         // Full replace — clear first so records from a previous event don't linger
         await db.profiles.clear()
         await db.profiles.bulkAdd(profiles.data)
@@ -215,6 +215,8 @@ export default function App() {
         await db.meals.bulkAdd(meals.data)
         await db.registerMeals.clear()
         await db.registerMeals.bulkAdd(registerMeals.data)
+      })
+      await db.transaction('rw', db.scanQueue, db.cancels, async () => {
         // Remove locally-cached scans that were voided server-side (unsent re-scans are kept)
         await removeVoidedScans(voided.data)
         // Merge server scan records (also clears synced+refused leftovers from older builds)

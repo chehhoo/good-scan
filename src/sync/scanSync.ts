@@ -26,7 +26,7 @@ export function reasonText(reason: ScanOutcome['reason']): string {
 /** Bring the local database in line with good-api's answer to one scan. */
 export async function applyOutcome(reply: ScanOutcome, clientScanId: string, since: number) {
   await db.transaction('rw', db.scanQueue, db.cancels, async () => {
-    if (reply.outcome !== 'SUCCESS') await db.scanQueue.filter((s) => s.clientScanId === clientScanId).delete()
+    if (reply.outcome !== 'SUCCESS') await db.scanQueue.where('mealId').equals(reply.mealId).filter((s) => s.clientScanId === clientScanId).delete()
     if (reply.uids.length > 0) {
       await replaceServerScans(reply.pickups, since, { mealId: reply.mealId, uids: reply.uids })
     }
@@ -56,7 +56,7 @@ export async function applyLateOutcome(reply: ScanOutcome, clientScanId: string,
   // Undone in the meantime: nothing to apply, the cancel is on its way
   if (await db.cancels.get(clientScanId)) return
   if (reply.outcome === 'SUCCESS') return applyOutcome(reply, clientScanId, since)
-  const row = await db.scanQueue.filter((s) => s.clientScanId === clientScanId).first()
+  const row = await db.scanQueue.where('mealId').equals(reply.mealId).filter((s) => s.clientScanId === clientScanId).first()
   if (row?.id !== undefined) await markRefused(row.id, reasonText(reply.reason))
 }
 
