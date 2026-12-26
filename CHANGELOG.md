@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.2](https://github.com/chehhoo/good-scan/compare/v1.21.1...v1.21.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* keep scans fast when the phone holds many pickups ([#119](https://github.com/chehhoo/good-scan/issues/119)) ([1ff2d6f](https://github.com/chehhoo/good-scan/commit/1ff2d6fefccf6ebe5dd9cc6fdda5b69a6b608a79))
+
 ## [1.21.1](https://github.com/chehhoo/good-scan/compare/v1.21.0...v1.21.1) (2026-12-18)
 
 
