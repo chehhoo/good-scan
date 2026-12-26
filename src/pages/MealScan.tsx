@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import QrScanner from '../components/QrScanner'
-import { db, lookupByUid, queueScan, undoScan, confirmScan, hasMultipleVenues, type CachedMeal, type CachedRegisterMeal } from '../db/localDb'
+import { db, refusedScans, lookupByUid, queueScan, undoScan, confirmScan, hasMultipleVenues, type CachedMeal, type CachedRegisterMeal } from '../db/localDb'
 import type { ScanOutcome } from '../api/client'
 import { isMealInWindow, detectCurrentMeal } from '../utils/mealWindow'
 import { playSuccess, playExceeded, playError, vibrateSuccess, vibrateExceeded, vibrateError } from '../utils/sound'
@@ -74,7 +74,7 @@ export default function MealScan({ online, manualEntryEnabled, familyScanMode, i
 
   // Refusals of pickups already handed out, until the volunteer has seen them
   const refused = useLiveQuery(
-    async () => Promise.all((await db.scanQueue.filter((s) => !!s.refused && !s.acked).toArray()).map(async (s) => {
+    async () => Promise.all((await refusedScans().filter((s) => !s.acked).toArray()).map(async (s) => {
       const p = await db.profiles.where('uid').equals(s.uid).first()
       return { id: s.id!, reason: s.refused!, name: p ? p.cnName || `${p.firstName} ${p.lastName}` : s.uid }
     })),

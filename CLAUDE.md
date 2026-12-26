@@ -178,9 +178,11 @@ Volunteers log in once with an **event access code** (`POST /api/auth/volunteer`
 | `profiles` | `id` | `uid`, `householdId` | Attendee name + household link |
 | `meals` | `id` | `uid`, `date`, `location` | Meal date/time/type/venue |
 | `registerMeals` | `id` | `householdId`, `mealId`, `registerId` | Household meal orders + qty |
-| `scanQueue` | `++id` (auto) | `uid`, `mealId`, `[uid+mealId]`, `synced`, `scannedAt` | Pending/completed scans |
+| `scanQueue` | `++id` (auto) | `uid`, `mealId`, `[uid+mealId]`, `synced`, `scannedAt`, `unsent`, `refused` | Pending/completed scans |
 
 The compound index `[uid+mealId]` on `scanQueue` is required for per-person-per-meal pickup history queries used in the MealScan result table.
+
+Never read the whole of `scanQueue` while serving, and never rewrite unchanged pickups on a download: it holds up scans for tens of seconds late in the event (`docs/scan-sync-design.md`, Phone storage performance).
 
 ### Sync State: StatusDot (`src/components/StatusDot.tsx`)
 

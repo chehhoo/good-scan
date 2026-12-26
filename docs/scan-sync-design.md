@@ -94,6 +94,19 @@ Rules 2–4 replace today's 5-minute full refresh and the 5-second refresh on br
 - **Idle** (rule 4): no scan for 2 minutes and no result on screen. A skipped refresh is retried until it can run.
 - **No meal order** (rule 4): with an hourly full refresh a new order could take an hour to arrive, so refresh once (throttled) when a scan shows "沒有訂餐記錄 No meal order".
 
+## Phone storage performance
+
+Every pickup of the event is kept on every phone (about 14,000 by the last day), so **no scan may cost more because the history is longer**. Found on 2026-12-25 with 13,000 pickups loaded: an Android phone waited over 70 s for a result and an iPhone 31 s.
+
+| Rule | Why |
+|---|---|
+| A download writes only the pickups that are new, changed or gone | Deleting and re-adding all of them held a write lock on `scanQueue`, and every scan waited for it |
+| People and meals are saved in one transaction, pickups in another | Neither write holds up the other |
+| Unsent and refused scans are found through the `unsent` and `refused` indexes (schema version 3) | They are a few rows; reading the whole table for them ran every 10 s and after each scan. `unsent` is 1 while `synced` is false (booleans can't be indexed), kept by Dexie hooks |
+| An update after a scan reads only that household's or meal's rows | `Collection.filter()` over the whole table walks it row by row |
+
+Result on the same Android phone: 1.2 s from the code being read to the result, with 13,030 pickups. Still open: the first download on a phone that joins late in the event writes every pickup at once and can make scans wait; open the app before serving.
+
 ## good-api changes (ship first)
 
 1. The single-scan endpoint (`POST /api/meal/scan`, or a new one under `/api/scan/sync`):
@@ -136,5 +149,6 @@ Check what `POST /api/meal/scan` already does before adding anything. Older good
 - Tests with a fake clock cover each refresh trigger and the busy and idle rules.
 - Two browsers against a local good-api: scanning two family members gives the second phone quota exceeded.
 - good-api tests cover each outcome and a family collecting more than 3 boxes on one code.
+- A second identical download leaves stored pickups untouched (unit test).
 - Tests cover a cancelled person's code in a household that still has boxes: refused online and offline.
 - `CLAUDE.md` data flow section updated.
